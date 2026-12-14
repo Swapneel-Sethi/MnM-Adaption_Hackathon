@@ -692,7 +692,7 @@ export default function Dashboard() {
               <div style={{ borderTop: "1px solid #636363", paddingTop: 20 }}>
                 <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 10 }}>PROBLEM CONTEXT</p>
                 <p className="t-body" style={{ color: "#EFEFEF", marginTop: 0, marginBottom: 8 }}>
-                  Built for SIH 2026 Problem Statement SIH26162 (National Technical Research Organisation): AI based detection and classification of industrial fires and persistent thermal sources using NASA FIRMS, OSM and satellite data.
+                  Built for the Adaptics Open Innovation Hackathon (Makers Need More / MnM), based on SIH 2026 Problem Statement SIH26162 (National Technical Research Organisation): AI based detection and classification of industrial fires and persistent thermal sources using NASA FIRMS, OSM and satellite data.
                 </p>
               </div>
             </div>
@@ -734,16 +734,16 @@ export default function Dashboard() {
               <div>
                 <p className="t-label" style={{ color: "#767676", marginBottom: 16 }}>CONTEXT</p>
                 <div style={{ display: "grid", gap: 12 }}>
-                  <span className="t-body" style={{ color: "#EFEFEF", fontSize: 14 }}>SIH 2026 / SIH26162</span>
-                  <span className="t-body" style={{ color: "#EFEFEF", fontSize: 14 }}>NTRO</span>
-                  <span className="t-body" style={{ color: "#EFEFEF", fontSize: 14 }}>Disaster Management</span>
+                  <span className="t-body" style={{ color: "#EFEFEF", fontSize: 14 }}>Adaptics Open Innovation (MnM)</span>
+                  <span className="t-body" style={{ color: "#EFEFEF", fontSize: 14 }}>Based on SIH 2026 PS SIH26162</span>
+                  <span className="t-body" style={{ color: "#EFEFEF", fontSize: 14 }}>NTRO / Disaster Management</span>
                 </div>
               </div>
             </div>
           </div>
           <div style={{ marginTop: 60, paddingTop: 24, borderTop: "1px solid #3A3B45", display: "flex", justifyContent: "space-between", gap: 20, flexWrap: "wrap" }}>
             <p className="t-body" style={{ color: "#767676", margin: 0, fontSize: 14 }}>
-              Built for SIH 2026. Real satellite data from NASA FIRMS. Map context from OpenStreetMap.
+              Built for the Adaptics Open Innovation Hackathon (MnM). Based on SIH 2026 PS SIH26162. Real data from NASA FIRMS and OpenStreetMap.
             </p>
             <p className="t-body" style={{ color: "#767676", margin: 0, fontSize: 14 }}>
               AgniTrace
