@@ -127,10 +127,12 @@ export default function Dashboard() {
     });
   }, [detections, filters]);
 
-  const selected = useMemo(
-    () => filtered.find((d) => d.id === selectedId) || detections.find((d) => d.id === selectedId) || null,
-    [filtered, detections, selectedId]
-  );
+  const selected = useMemo(() => {
+    if (filtered.length === 0) return null;
+    const inFiltered = filtered.find((d) => d.id === selectedId);
+    if (inFiltered) return inFiltered;
+    return filtered[0];
+  }, [filtered, selectedId]);
 
   useEffect(() => {
     if (!selected) {
@@ -428,7 +430,9 @@ export default function Dashboard() {
 
               {!selected ? (
                 <div style={{ padding: 28, color: "#767676" }} className="t-body">
-                  Click any point on the map to see its classification and evidence.
+                  {filtered.length === 0 && !loading
+                    ? "No detections match the current filters in this data window. Try clearing filters, switching to Live 7d, or opening Real archive for the full category demo."
+                    : "Click any point on the map to see its classification and evidence."}
                 </div>
               ) : (
                 <div style={{ padding: 28, overflowY: "auto", flex: 1 }}>
