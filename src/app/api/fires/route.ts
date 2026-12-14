@@ -28,6 +28,11 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ ok: true, checks });
     }
 
+    if (req.nextUrl.searchParams.get("debug") === "2") {
+      const data = await getFireData(mode, baseUrl);
+      return NextResponse.json({ ok: true, count: data.detections.length, source: data.meta.source, isFallback: data.meta.isFallback, cats: Array.from(new Set(data.detections.map(d => d.classification.key))) });
+    }
+
     const data = await getFireData(mode, baseUrl);
     return NextResponse.json(data, {
       headers: {
