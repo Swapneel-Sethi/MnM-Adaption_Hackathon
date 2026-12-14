@@ -198,58 +198,67 @@ function selectDiverse(detections: ReturnType<typeof enrichDetections>, limit: n
   return picked;
 }
 
-export async function getFireData(): Promise<FiresApiResponse> {
-  // Try live FIRMS 24h sources in order
-  for (const src of FIRMS_24H_SOURCES) {
-    try {
-      const csv = await fetchTextWithTimeout(src.url, 15000);
-      const detections = parseFirmsCsv(csv, src.name);
-      if (detections.length >= 5) {
-        // Classify full set first (for persistence), then pick a diverse subset for the UI.
-        const enrichedAll = enrichDetections(detections);
-        const limited = selectDiverse(enrichedAll, 1200);
-        return {
-          detections: limited,
-          meta: {
-            count: limited.length,
-            source: src.name,
-            sourceLabel: src.label,
-            fetchedAt: new Date().toISOString(),
-            isLive: true,
-            isFallback: false,
-            window: "Last 24 hours (near real time)",
-            note: `Showing ${limited.length} real FIRMS detections within India from the ${src.label} feed.`,
-            dataSources: [
-              { name: "NASA FIRMS", url: "https://firms.modaps.eosdis.nasa.gov/", note: "Active fire / thermal anomaly detections (VIIRS/MODIS). Real satellite data." },
-              { name: "OpenStreetMap", url: "https://www.openstreetmap.org/", note: "Land use and place context for evidence (queried on demand)." },
-            ],
-          },
-        };
-      }
-    } catch {
-      // try next source
-    }
-  }
-
-  // Fallback to bundled real snapshot
-  const snapshot = await loadBundledSnapshot();
-  const enrichedAll = enrichDetections(snapshot);
-  const limited = selectDiverse(enrichedAll, 1200);
+function buildResponse(
+  detections: ReturnType<typeof enrichDetections>,
+  opts: { source: string; sourceLabel: string; isLive: boolean; isFallback: boolean; window: string; note: string }
+): FiresApiResponse {
+  const limited = selectDiverse(detections, 1200);
   return {
     detections: limited,
     meta: {
       count: limited.length,
-      source: BUNDLED_SNAPSHOT.name,
-      sourceLabel: BUNDLED_SNAPSHOT.label,
+      source: opts.source,
+      sourceLabel: opts.sourceLabel,
       fetchedAt: new Date().toISOString(),
-      isLive: false,
-      isFallback: true,
-      window: "January 2023 (real archived sample)",
-      note: `Live FIRMS feed was not reachable at this moment, so this view is showing a bundled real FIRMS archive sample: ${BUNDLED_SNAPSHOT.label}. No synthetic data.`,
+      isLive: opts.isLive,
+      isFallback: opts.isFallback,
+      window: opts.window,
+      note: opts.note,
       dataSources: [
-        { name: "NASA FIRMS", url: "https://firms.modaps.eosdis.nasa.gov/", note: "Active fire / thermal anomaly detections (VIIRS SNPP). Real satellite data." },
+        { name: "NASA FIRMS", url: "https://firms.modaps.eosdis.nasa.gov/", note: "Active fire / thermal anomaly detections (VIIRS/MODIS). Real satellite data." },
         { name: "OpenStreetMap", url: "https://www.openstreetmap.org/", note: "Land use and place context for evidence (queried on demand)." },
       ],
     },
   };
+}
+
+export async function getFireData(mode: "live" | "archive" = "live"): Promise<FiresApiResponse> {
+  // Try live FIRMS 24h sources in order
+  if (mode === "live") {
+    for (const src of FIRMS_24H_SOURCES) {
+      try {
+        const csv = await fetchTextWithTimeout(src.url, 15000);
+        const detections = parseFirmsCsv(csv, src.name);
+        if (detections.length >= 5) {
+          // Classify full set first (for persistence), then pick a diverse subset for the UI.
+          const enrichedAll = enrichDetections(detections);
+          return buildResponse(enrichedAll, {
+            source: src.name,
+            sourceLabel: src.label,
+            isLive: true,
+            isFallback: false,
+            window: "Last 24 hours (near real time)",
+            note: `Showing real FIRMS detections in the India region from the ${src.label} feed (filtered to the India region bounding box).`,
+          });
+        }
+      } catch {
+        // try next source
+      }
+    }
+  }
+
+  // Bundled real snapshot (explicit archive mode, or live fallback)
+  const snapshot = await loadBundledSnapshot();
+  const enrichedAll = enrichDetections(snapshot);
+  return buildResponse(enrichedAll, {
+    source: BUNDLED_SNAPSHOT.name,
+    sourceLabel: BUNDLED_SNAPSHOT.label,
+    isLive: false,
+    isFallback: mode === "live",
+    window: "January 2023 (real archived sample)",
+    note:
+      mode === "live"
+        ? `Live FIRMS feed was not reachable at this moment, so this view is showing a bundled real FIRMS archive sample: ${BUNDLED_SNAPSHOT.label}. No synthetic data.`
+        : `Showing a bundled real FIRMS archive sample: ${BUNDLED_SNAPSHOT.label}. No synthetic data.`,
+  });
 }

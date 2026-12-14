@@ -112,23 +112,28 @@ export function classifyDetection(
       reasons.push("More days of observation would strengthen persistence evidence.");
     }
   } else {
-    // type 0 or unknown: presumed vegetation fire
+    // type 0 (presumed vegetation fire) or unknown/missing type (common in NRT feeds)
     const vegBase = firmsType === 0;
+    const typeMissing = firmsType !== 0;
+
     if (vegBase) {
       reasons.push("FIRMS source type is 'presumed vegetation fire' (type 0).");
       score = 52;
     } else {
-      reasons.push("FIRMS source type is not specified; using heat pattern and location context.");
+      reasons.push("FIRMS source type is not included in this feed record; classification uses heat pattern, timing, location, and persistence.");
       score = 38;
     }
 
-    if (cropSeason && (nw || (latIsPunjabHaryanaAdjacent(d.latitude, d.longitude) && isDay))) {
+    if (cropSeason && (nw || latIsPunjabHaryanaAdjacent(d.latitude, d.longitude))) {
       key = "crop_burning";
-      score = 74;
+      score = vegBase ? 74 : 64;
       reasons.push(`Detection falls in ${season}, which matches the crop residue burning window in north west India.`);
       if (nw) {
         reasons.push("Location is in the Punjab/Haryana/NCR influence region where seasonal crop burning is common.");
         score += 6;
+      } else {
+        reasons.push("Location is near the north west India crop burning belt.");
+        score += 2;
       }
       if (isDay) {
         reasons.push("Daytime detection is common for field burning.");
@@ -138,12 +143,12 @@ export function classifyDetection(
         reasons.push("Short lived at this exact spot, which fits field burning better than a fixed industrial source.");
         score += 2;
       } else {
-        reasons.push(`Detected on ${persistenceDays} days at this spot; could also indicate repeated burning nearby.`);
+        reasons.push(`Detected on ${persistenceDays} days at this spot; could indicate repeated burning nearby.`);
       }
       reasons.push(`FRP ${frp.toFixed(1)} MW, brightness ${bright.toFixed(1)} K.`);
     } else if (cropSeason && isDay && frp < 50) {
       key = "crop_burning";
-      score = 60;
+      score = vegBase ? 60 : 52;
       reasons.push(`Detection falls in ${season}, a common crop burning period in India.`);
       reasons.push("Daytime detection with moderate FRP can be consistent with open field residue burning.");
       if (persistenceDays <= 2) {
@@ -151,10 +156,27 @@ export function classifyDetection(
         score += 3;
       }
       reasons.push(`FRP ${frp.toFixed(1)} MW, brightness ${bright.toFixed(1)} K.`);
+    } else if (miningBelt && persistenceDays >= 3 && frp >= 3) {
+      key = "industrial_persistent";
+      score = typeMissing ? 62 : 58;
+      reasons.push("Location is in a central/eastern India industrial and mining belt.");
+      reasons.push(`Detected on ${persistenceDays} different days at the same location, which suggests a fixed industrial or mining heat source.`);
+      reasons.push(`FRP ${frp.toFixed(1)} MW, ${isNight ? "night" : "day"} detection.`);
+      if (isNight) {
+        reasons.push("Night detection strengthens the case for a persistent industrial source.");
+        score += 4;
+      }
+    } else if (persistenceDays >= 3 && frp >= 5) {
+      key = "industrial_persistent";
+      score = typeMissing ? 60 : 56;
+      reasons.push(`Detected on ${persistenceDays} different days at the same location, which suggests a fixed heat source.`);
+      reasons.push("Repeated detections at one spot are more consistent with industrial, flare, mining, or waste site activity than a one time field fire.");
+      reasons.push(`FRP ${frp.toFixed(1)} MW, ${isNight ? "night" : "day"} detection.`);
+      if (isNight) score += 4;
     } else if (ne && frp < 40) {
       key = "vegetation_fire";
-      score = 58;
-      reasons.push("Location is in the north east/hilly region where forest and vegetation fires are common in dry periods.");
+      score = vegBase ? 58 : 50;
+      reasons.push("Location is in the north east/hilly region where vegetation and forest fires are common in dry periods.");
       reasons.push(`FRP ${frp.toFixed(1)} MW, ${isNight ? "night" : "day"} detection.`);
       if (persistenceDays >= 2) {
         reasons.push(`Detected on ${persistenceDays} days near this location, suggesting a continuing fire.`);
@@ -162,24 +184,47 @@ export function classifyDetection(
       }
     } else if (frp >= 80) {
       key = "vegetation_fire";
-      score = 62;
+      score = vegBase ? 62 : 56;
       reasons.push(`Very high FRP (${frp.toFixed(1)} MW) indicates an intense active fire.`);
-      reasons.push("Without nearby industrial context, this is more consistent with an active vegetation/wildfire event.");
+      reasons.push("Without nearby industrial map evidence, this is more consistent with an active vegetation or wildfire event.");
       if (persistenceDays >= 2) {
         reasons.push(`Detected on ${persistenceDays} days near this location.`);
         score += 4;
       }
-    } else {
-      key = "vegetation_fire";
-      score = vegBase ? 55 : 42;
-      reasons.push(`Heat signature recorded (FRP ${frp.toFixed(1)} MW, brightness ${bright.toFixed(1)} K).`);
-      if (persistenceDays >= 3) {
-        reasons.push(`Detected on ${persistenceDays} days at the same location. Repetition may indicate a persistent source; check nearby context.`);
-        score -= 3;
+    } else if (persistenceDays >= 2 && frp >= 3) {
+      // In a 24h feed, 2-day persistence means it crossed UTC day boundary or repeated.
+      key = typeMissing ? "unknown" : "vegetation_fire";
+      score = typeMissing ? 44 : 54;
+      reasons.push(`Detected on ${persistenceDays} different UTC days at the same location, so this is worth watching.`);
+      reasons.push(`FRP ${frp.toFixed(1)} MW, ${isNight ? "night" : "day"} detection.`);
+      if (typeMissing) {
+        reasons.push("The feed record does not include a FIRMS source type, so the source could be vegetation fire, agricultural burning, or a local persistent heat source.");
+        reasons.push("Check the map context and satellite view before treating this as a confirmed source type.");
       } else {
-        reasons.push("Short lived detection pattern.");
+        reasons.push("Short persistence window; could be an active fire that continued across the day boundary.");
       }
-      reasons.push("Land context from OpenStreetMap can improve this classification.");
+    } else if (frp >= 15 && isNight) {
+      key = "unknown";
+      score = 44;
+      reasons.push(`Night detection with moderate/high FRP (${frp.toFixed(1)} MW) can indicate an active fire or an industrial heat source.`);
+      reasons.push("Map context is needed to separate vegetation fire from industrial or waste burning.");
+    } else {
+      if (typeMissing) {
+        // Missing type + weak signals: be honest but useful.
+        // FIRMS NRT feeds often omit the source type field; most thermal anomalies globally are vegetation fires,
+        // but we cannot confirm that from this record alone.
+        key = "vegetation_fire";
+        score = 42;
+        reasons.push(`Heat signature recorded (FRP ${frp.toFixed(1)} MW, brightness ${bright.toFixed(1)} K).`);
+        reasons.push("FIRMS source type is missing in this feed record, so the source is not confirmed. This pattern is consistent with a possible vegetation or agricultural fire, but it needs review.");
+        reasons.push("Check nearby map context and satellite view to confirm before acting.");
+      } else {
+        key = "vegetation_fire";
+        score = 55;
+        reasons.push(`Heat signature recorded (FRP ${frp.toFixed(1)} MW, brightness ${bright.toFixed(1)} K).`);
+        reasons.push("Short lived detection pattern.");
+        reasons.push("Nearby place context from OpenStreetMap can improve this classification.");
+      }
     }
   }
 
@@ -187,12 +232,22 @@ export function classifyDetection(
   score = Math.max(25, Math.min(98, Math.round(score)));
   const meta = CATEGORY_META[key];
   const landContextHint = landContextHintFor(key);
+  const conf = confidenceFromScore(score);
+
+  // Soften label when evidence is weak
+  let label = meta.label;
+  if (conf === "low" && key !== "unknown" && key !== "volcanic" && key !== "offshore") {
+    label = label.replace(/^Likely /, "Possible ");
+  }
+  if (conf === "low" && key === "unknown") {
+    label = "Thermal anomaly (needs review)";
+  }
 
   return {
     key,
-    label: meta.label,
+    label,
     shortLabel: meta.shortLabel,
-    confidence: confidenceFromScore(score),
+    confidence: conf,
     score,
     reasons,
     persistenceDays,

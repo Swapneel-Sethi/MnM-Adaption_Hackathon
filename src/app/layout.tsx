@@ -8,7 +8,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "AgniTrace | Thermal Source Intelligence",
   description:
-    "A thermal intelligence console that classifies satellite detected heat sources in India using real NASA FIRMS data and OpenStreetMap context.",
+    "A thermal intelligence console that classifies satellite detected heat sources across the India region using real NASA FIRMS data and OpenStreetMap context.",
   applicationName: "AgniTrace",
   keywords: [
     "NASA FIRMS",

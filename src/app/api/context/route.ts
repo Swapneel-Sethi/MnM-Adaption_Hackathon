@@ -85,7 +85,10 @@ out center tags 20;
       "https://overpass-api.de/api/interpreter",
       {
         method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "User-Agent": "AgniTrace/1.0 (thermal source intelligence dashboard)",
+        },
         body: `data=${encodeURIComponent(overpassQuery)}`,
         cache: "no-store",
       },
@@ -124,7 +127,9 @@ out center tags 20;
 
     if (nearbyFeatures.length > 0) {
       const top = nearbyFeatures[0];
-      landContext = `Nearest notable feature: ${top.name} (${top.category}, ${top.distanceKm.toFixed(2)} km away).`;
+      const cats = Array.from(new Set(nearbyFeatures.map((f) => f.category)));
+      const catSummary = cats.slice(0, 3).join(", ");
+      landContext = `Nearest notable feature: ${top.name} (${top.category}, ${top.distanceKm.toFixed(2)} km away). Nearby context includes: ${catSummary}.`;
     }
   } catch {
     // OSM context is best-effort

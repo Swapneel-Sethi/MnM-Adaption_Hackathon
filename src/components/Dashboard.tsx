@@ -70,27 +70,32 @@ function confidenceLabel(c: string): string {
   return String(c);
 }
 
+type DataMode = "live" | "archive";
+
 export default function Dashboard() {
   const [data, setData] = useState<FiresApiResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [mode, setMode] = useState<DataMode>("live");
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [context, setContext] = useState<ContextApiResponse | null>(null);
   const [contextLoading, setContextLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
-  const load = async (isRefresh = false) => {
+  const load = async (isRefresh = false, nextMode: DataMode = mode) => {
     if (isRefresh) setRefreshing(true);
     else setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/fires", { cache: "no-store" });
+      const res = await fetch(`/api/fires?mode=${nextMode}`, { cache: "no-store" });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = (await res.json()) as FiresApiResponse;
       setData(json);
       if (json.detections.length > 0) {
         setSelectedId((prev) => prev && json.detections.some((d) => d.id === prev) ? prev : json.detections[0].id);
+      } else {
+        setSelectedId(null);
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load data");
@@ -101,8 +106,9 @@ export default function Dashboard() {
   };
 
   useEffect(() => {
-    load();
-  }, []);
+    load(false, mode);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode]);
 
   const detections = useMemo(() => data?.detections || [], [data]);
 
@@ -192,7 +198,7 @@ export default function Dashboard() {
       {/* Hero */}
       <section id="top" style={{ background: "#0D0E10", borderBottom: "1px solid #636363" }}>
         <div className="container-shell" style={{ paddingTop: "min(18vw, 180px)", paddingBottom: "min(14vw, 140px)" }}>
-          <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 28 }}>NASA FIRMS + OPENSTREETMAP / INDIA</p>
+          <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 28 }}>NASA FIRMS + OPENSTREETMAP / INDIA REGION</p>
           <h1 className="t-hero-display" style={{ margin: 0, maxWidth: 1100 }}>
             See the heat.
             <br />
@@ -219,10 +225,45 @@ export default function Dashboard() {
             </span>
             {data && (
               <span className="tag">
-                <span className="tag-dot" style={{ background: data.meta.isFallback ? "#D97706" : "#22C55E" }} />
-                {data.meta.isFallback ? "Real snapshot (fallback)" : "Live feed"}
+                <span className="tag-dot" style={{ background: data.meta.isFallback ? "#D97706" : (data.meta.isLive ? "#22C55E" : "#60A5FA") }} />
+                {data.meta.isLive ? "Live feed" : (data.meta.isFallback ? "Real snapshot (fallback)" : "Real archive sample")}
               </span>
             )}
+            <div style={{ display: "flex", gap: 0, border: "1px solid #636363" }}>
+              <button
+                onClick={() => { setMode("live"); setContext(null); }}
+                style={{
+                  background: mode === "live" ? "#EFEFEF" : "transparent",
+                  color: mode === "live" ? "#1E1F2B" : "#AAAAAA",
+                  border: "none",
+                  padding: "8px 14px",
+                  fontSize: 11,
+                  fontFamily: '"Alliance No 2", sans-serif',
+                  letterSpacing: "0.1em",
+                  textTransform: "uppercase",
+                  cursor: "pointer",
+                }}
+              >
+                Live 24h
+              </button>
+              <button
+                onClick={() => { setMode("archive"); setContext(null); }}
+                style={{
+                  background: mode === "archive" ? "#EFEFEF" : "transparent",
+                  color: mode === "archive" ? "#1E1F2B" : "#AAAAAA",
+                  border: "none",
+                  borderLeft: "1px solid #636363",
+                  padding: "8px 14px",
+                  fontSize: 11,
+                  fontFamily: '"Alliance No 2", sans-serif',
+                  letterSpacing: "0.1em",
+                  textTransform: "uppercase",
+                  cursor: "pointer",
+                }}
+              >
+                Real archive
+              </button>
+            </div>
           </div>
           <div style={{ display: "flex", gap: 18, alignItems: "center", flexWrap: "wrap" }}>
             {data && <span style={{ fontSize: 13, color: "#AAAAAA" }}>Updated: {formatTime(data.meta.fetchedAt)}</span>}
@@ -241,9 +282,16 @@ export default function Dashboard() {
               <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 18 }}>LIVE CONSOLE</p>
               <h2 className="t-section-display" style={{ margin: 0, maxWidth: 900 }}>Thermal detections, classified.</h2>
             </div>
-            <p className="t-body" style={{ color: "#AAAAAA", maxWidth: 520, margin: 0 }}>
-              Each point is a real NASA FIRMS detection. Select a point to see its evidence, nearby context, and a map link you can verify yourself.
-            </p>
+            <div style={{ maxWidth: 560 }}>
+              <p className="t-body" style={{ color: "#AAAAAA", margin: 0 }}>
+                Each point is a real NASA FIRMS detection. Select a point to see its evidence, nearby context, and a map link you can verify yourself.
+              </p>
+              {data?.meta.note && (
+                <p className="t-body" style={{ color: "#767676", marginTop: 12, fontSize: 13, lineHeight: 1.7 }}>
+                  {data.meta.note}
+                </p>
+              )}
+            </div>
           </div>
 
           {/* Stats */}
@@ -261,7 +309,7 @@ export default function Dashboard() {
             <div style={{ borderTop: "1px solid #636363", paddingTop: 20 }}>
               <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 14 }}>REPEATING SOURCES</p>
               <div className="stat-value">{loading ? "..." : stats.persistent}</div>
-              <p className="t-body" style={{ color: "#767676", marginTop: 10, fontSize: 14 }}>seen on more than one day</p>
+              <p className="t-body" style={{ color: "#767676", marginTop: 10, fontSize: 14 }}>seen on more than one day in this window</p>
             </div>
             <div style={{ borderTop: "1px solid #636363", paddingTop: 20 }}>
               <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 14 }}>INDUSTRIAL/MINING</p>

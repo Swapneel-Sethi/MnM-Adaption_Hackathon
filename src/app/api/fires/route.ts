@@ -1,12 +1,13 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { getFireData } from "@/lib/firms";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
-    const data = await getFireData();
+    const mode = req.nextUrl.searchParams.get("mode") === "archive" ? "archive" : "live";
+    const data = await getFireData(mode);
     return NextResponse.json(data, {
       headers: {
         "Cache-Control": "s-maxage=300, stale-while-revalidate=600",
