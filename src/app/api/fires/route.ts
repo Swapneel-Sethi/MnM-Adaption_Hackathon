@@ -10,7 +10,7 @@ export async function GET(req: NextRequest) {
     const data = await getFireData(mode);
     return NextResponse.json(data, {
       headers: {
-        "Cache-Control": "s-maxage=300, stale-while-revalidate=600",
+        "Cache-Control": "s-maxage=60, stale-while-revalidate=300",
       },
     });
   } catch (err) {

@@ -88,7 +88,7 @@ export default function Dashboard() {
     else setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/fires?mode=${nextMode}`, { cache: "no-store" });
+      const res = await fetch(`/api/fires?mode=${nextMode}&_=${Date.now()}`, { cache: "no-store" });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = (await res.json()) as FiresApiResponse;
       setData(json);
