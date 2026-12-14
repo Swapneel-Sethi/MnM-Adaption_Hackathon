@@ -222,7 +222,7 @@ function buildResponse(
   detections: ReturnType<typeof enrichDetections>,
   opts: { source: string; sourceLabel: string; isLive: boolean; isFallback: boolean; window: string; note: string }
 ): FiresApiResponse {
-  const limited = selectDiverse(detections, 1200);
+  const limited = selectDiverse(detections, 500);
   return {
     detections: limited,
     meta: {

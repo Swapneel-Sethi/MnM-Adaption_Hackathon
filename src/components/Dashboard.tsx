@@ -396,7 +396,7 @@ export default function Dashboard() {
               {!selected ? (
                 <div style={{ padding: 28, color: "#767676" }} className="t-body">
                   {filtered.length === 0 && !loading
-                    ? "No detections match the current filters in this data window. Try clearing filters, switching to Live 7d, or opening Real archive for the full category demo."
+                    ? "No detections match the current filter. Click Show all to see every source on the map."
                     : "Click any point on the map to see its classification and evidence."}
                 </div>
               ) : (
