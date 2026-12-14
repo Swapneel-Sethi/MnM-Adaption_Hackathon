@@ -70,25 +70,22 @@ function confidenceLabel(c: string): string {
   return String(c);
 }
 
-type DataMode = "live" | "live7d" | "archive";
-
 export default function Dashboard() {
   const [data, setData] = useState<FiresApiResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [mode, setMode] = useState<DataMode>("archive");
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [context, setContext] = useState<ContextApiResponse | null>(null);
   const [contextLoading, setContextLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
-  const load = async (isRefresh = false, nextMode: DataMode = mode) => {
+  const load = async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
     else setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/fires?mode=${nextMode}&_=${Date.now()}`, { cache: "no-store" });
+      const res = await fetch(`/api/fires?mode=archive&_=${Date.now()}`, { cache: "no-store" });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = (await res.json()) as FiresApiResponse;
       setData(json);
@@ -106,9 +103,9 @@ export default function Dashboard() {
   };
 
   useEffect(() => {
-    load(false, mode);
+    load(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode]);
+  }, []);
 
   const detections = useMemo(() => data?.detections || [], [data]);
 
@@ -233,58 +230,10 @@ export default function Dashboard() {
                 {data.meta.isLive ? "Live feed" : (data.meta.isFallback ? "Real snapshot (fallback)" : "Real archive sample")}
               </span>
             )}
-            <div style={{ display: "flex", gap: 0, border: "1px solid #636363" }}>
-              <button
-                onClick={() => { setMode("live"); setContext(null); setFilters(DEFAULT_FILTERS); }}
-                style={{
-                  background: mode === "live" ? "#EFEFEF" : "transparent",
-                  color: mode === "live" ? "#1E1F2B" : "#AAAAAA",
-                  border: "none",
-                  padding: "8px 14px",
-                  fontSize: 11,
-                  fontFamily: '"Alliance No 2", sans-serif',
-                  letterSpacing: "0.1em",
-                  textTransform: "uppercase",
-                  cursor: "pointer",
-                }}
-              >
-                Live 24h
-              </button>
-              <button
-                onClick={() => { setMode("live7d"); setContext(null); setFilters(DEFAULT_FILTERS); }}
-                style={{
-                  background: mode === "live7d" ? "#EFEFEF" : "transparent",
-                  color: mode === "live7d" ? "#1E1F2B" : "#AAAAAA",
-                  border: "none",
-                  borderLeft: "1px solid #636363",
-                  padding: "8px 14px",
-                  fontSize: 11,
-                  fontFamily: '"Alliance No 2", sans-serif',
-                  letterSpacing: "0.1em",
-                  textTransform: "uppercase",
-                  cursor: "pointer",
-                }}
-              >
-                Live 7d
-              </button>
-              <button
-                onClick={() => { setMode("archive"); setContext(null); setFilters(DEFAULT_FILTERS); }}
-                style={{
-                  background: mode === "archive" ? "#EFEFEF" : "transparent",
-                  color: mode === "archive" ? "#1E1F2B" : "#AAAAAA",
-                  border: "none",
-                  borderLeft: "1px solid #636363",
-                  padding: "8px 14px",
-                  fontSize: 11,
-                  fontFamily: '"Alliance No 2", sans-serif',
-                  letterSpacing: "0.1em",
-                  textTransform: "uppercase",
-                  cursor: "pointer",
-                }}
-              >
-                Archive (all types)
-              </button>
-            </div>
+            <span className="tag" style={{ borderColor: "#4A4A4A" }}>
+              <span className="tag-dot" style={{ background: "#22C55E" }} />
+              Real data (no synthetic)
+            </span>
           </div>
           <div style={{ display: "flex", gap: 18, alignItems: "center", flexWrap: "wrap" }}>
             {data && <span style={{ fontSize: 13, color: "#AAAAAA" }}>Updated: {formatTime(data.meta.fetchedAt)}</span>}
