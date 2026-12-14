@@ -37,15 +37,6 @@ const DEFAULT_FILTERS: Filters = {
   search: "",
 };
 
-function formatTime(iso: string): string {
-  try {
-    const d = new Date(iso);
-    return d.toUTCString().replace("GMT", "UTC");
-  } catch {
-    return iso;
-  }
-}
-
 function formatAcq(date: string, time: string): string {
   const t = (time || "").padStart(4, "0");
   return `${date} ${t.slice(0, 2)}:${t.slice(2, 4)} UTC`;
@@ -85,7 +76,7 @@ export default function Dashboard() {
     else setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/fires?mode=archive&_=${Date.now()}`, { cache: "no-store" });
+      const res = await fetch(`/data/firms_india_enriched.json?_=${Date.now()}`, { cache: "no-store" });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = (await res.json()) as FiresApiResponse;
       setData(json);
@@ -236,7 +227,7 @@ export default function Dashboard() {
             </span>
           </div>
           <div style={{ display: "flex", gap: 18, alignItems: "center", flexWrap: "wrap" }}>
-            {data && <span style={{ fontSize: 13, color: "#AAAAAA" }}>Updated: {formatTime(data.meta.fetchedAt)}</span>}
+            {data && <span style={{ fontSize: 13, color: "#AAAAAA" }}>Window: {data.meta.window}</span>}
             <button className="btn-text" onClick={() => load(true)} style={{ padding: 0, fontSize: 13, color: "#EFEFEF" }} disabled={refreshing}>
               {refreshing ? "Refreshing..." : "Refresh data"}
             </button>

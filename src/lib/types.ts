@@ -3,15 +3,15 @@ export type FireDetection = {
   latitude: number;
   longitude: number;
   brightness: number;
-  bright_ti5: number;
-  scan: number;
-  track: number;
+  bright_ti5?: number;
+  scan?: number;
+  track?: number;
   acq_date: string;
   acq_time: string;
   satellite: string;
   instrument: string;
   confidence: "l" | "n" | "h" | string;
-  version: string;
+  version?: string;
   frp: number;
   daynight: "D" | "N" | string;
   type: number;
@@ -39,8 +39,8 @@ export type Classification = {
   score: number;
   reasons: string[];
   persistenceDays: number;
-  season: string;
-  landContextHint: string;
+  season?: string;
+  landContextHint?: string;
 };
 
 export type EnrichedDetection = FireDetection & {

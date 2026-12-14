@@ -1,6 +1,6 @@
 import { BUNDLED_SNAPSHOT, FIRMS_24H_SOURCES, FIRMS_7D_SOURCES } from "./constants";
 import { enrichDetections } from "./classify";
-import type { FireDetection, FiresApiResponse } from "./types";
+import type { EnrichedDetection, FireDetection, FiresApiResponse } from "./types";
 import { inIndia } from "./geo";
 
 function parseCsvLine(line: string): string[] {
@@ -218,11 +218,28 @@ function selectDiverse(detections: ReturnType<typeof enrichDetections>, limit: n
   return picked;
 }
 
+function slim(d: ReturnType<typeof enrichDetections>[number]): EnrichedDetection {
+  // Drop fields not used by the UI to keep payload small.
+  const rest: Record<string, unknown> = { ...d };
+  delete rest.bright_ti5;
+  delete rest.scan;
+  delete rest.track;
+  delete rest.version;
+  const cls = rest.classification as Record<string, unknown> | undefined;
+  if (cls) {
+    const c: Record<string, unknown> = { ...cls };
+    delete c.landContextHint;
+    delete c.season;
+    rest.classification = c;
+  }
+  return rest as unknown as EnrichedDetection;
+}
+
 function buildResponse(
   detections: ReturnType<typeof enrichDetections>,
   opts: { source: string; sourceLabel: string; isLive: boolean; isFallback: boolean; window: string; note: string }
 ): FiresApiResponse {
-  const limited = selectDiverse(detections, 500);
+  const limited = selectDiverse(detections, 1000).map(slim);
   return {
     detections: limited,
     meta: {

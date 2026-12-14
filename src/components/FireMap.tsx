@@ -71,8 +71,8 @@ export default function FireMap({ detections, selectedId, onSelect }: Props) {
     [detections, selectedId]
   );
 
-  // Limit markers rendered for performance
-  const visible = useMemo(() => detections.slice(0, 1200), [detections]);
+  // Render all detections (canvas renderer handles this well)
+  const visible = detections;
 
   return (
     <div className="map-wrap">
