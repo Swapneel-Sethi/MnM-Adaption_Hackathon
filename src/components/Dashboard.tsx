@@ -1,0 +1,728 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
+import type {
+  ContextApiResponse,
+  EnrichedDetection,
+  FiresApiResponse,
+  ClassificationKey,
+} from "@/lib/types";
+import { CATEGORY_META, CATEGORY_ORDER } from "@/lib/constants";
+import { formatCoord } from "@/lib/geo";
+import { summarizeByCategory, topPersistent } from "@/lib/classify";
+
+const FireMap = dynamic(() => import("./FireMap"), {
+  ssr: false,
+  loading: () => (
+    <div className="map-wrap" style={{ display: "flex", alignItems: "center", justifyContent: "center" }}>
+      <p className="t-body" style={{ color: "#AAAAAA" }}>Loading map...</p>
+    </div>
+  ),
+});
+
+type Filters = {
+  category: "all" | ClassificationKey;
+  daynight: "all" | "D" | "N";
+  confidence: "all" | "high" | "medium" | "low";
+  minFrp: number;
+  search: string;
+};
+
+const DEFAULT_FILTERS: Filters = {
+  category: "all",
+  daynight: "all",
+  confidence: "all",
+  minFrp: 0,
+  search: "",
+};
+
+function formatTime(iso: string): string {
+  try {
+    const d = new Date(iso);
+    return d.toUTCString().replace("GMT", "UTC");
+  } catch {
+    return iso;
+  }
+}
+
+function formatAcq(date: string, time: string): string {
+  const t = (time || "").padStart(4, "0");
+  return `${date} ${t.slice(0, 2)}:${t.slice(2, 4)} UTC`;
+}
+
+function googleMapsUrl(lat: number, lon: number): string {
+  return `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`;
+}
+
+function googleSatelliteUrl(lat: number, lon: number): string {
+  return `https://www.google.com/maps/@${lat},${lon},1000m/data=!3m1!1e3`;
+}
+
+function googleEarthUrl(lat: number, lon: number): string {
+  return `https://earth.google.com/web/search/${lat},${lon}`;
+}
+
+function confidenceLabel(c: string): string {
+  if (c === "h" || c === "high") return "High";
+  if (c === "n" || c === "nominal" || c === "medium") return "Nominal";
+  if (c === "l" || c === "low") return "Low";
+  return String(c);
+}
+
+export default function Dashboard() {
+  const [data, setData] = useState<FiresApiResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [context, setContext] = useState<ContextApiResponse | null>(null);
+  const [contextLoading, setContextLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const load = async (isRefresh = false) => {
+    if (isRefresh) setRefreshing(true);
+    else setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/fires", { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = (await res.json()) as FiresApiResponse;
+      setData(json);
+      if (json.detections.length > 0) {
+        setSelectedId((prev) => prev && json.detections.some((d) => d.id === prev) ? prev : json.detections[0].id);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to load data");
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const detections = useMemo(() => data?.detections || [], [data]);
+
+  const filtered = useMemo(() => {
+    return detections.filter((d) => {
+      if (filters.category !== "all" && d.classification.key !== filters.category) return false;
+      if (filters.daynight !== "all" && d.daynight !== filters.daynight) return false;
+      if (filters.confidence !== "all" && d.classification.confidence !== filters.confidence) return false;
+      if (d.frp < filters.minFrp) return false;
+      if (filters.search.trim()) {
+        const q = filters.search.trim().toLowerCase();
+        const hay = `${d.latitude} ${d.longitude} ${d.acq_date} ${d.classification.label} ${d.classification.shortLabel} ${d.satellite}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [detections, filters]);
+
+  const selected = useMemo(
+    () => filtered.find((d) => d.id === selectedId) || detections.find((d) => d.id === selectedId) || null,
+    [filtered, detections, selectedId]
+  );
+
+  useEffect(() => {
+    if (!selected) {
+      setContext(null);
+      return;
+    }
+    let cancelled = false;
+    const run = async () => {
+      setContextLoading(true);
+      setContext(null);
+      try {
+        const res = await fetch(`/api/context?lat=${selected.latitude}&lon=${selected.longitude}`);
+        const json = (await res.json()) as ContextApiResponse;
+        if (!cancelled) setContext(json);
+      } catch {
+        if (!cancelled) setContext({ ok: false, nearbyFeatures: [], landContext: "Could not load map context.", error: "Request failed" });
+      } finally {
+        if (!cancelled) setContextLoading(false);
+      }
+    };
+    run();
+    return () => {
+      cancelled = true;
+    };
+  }, [selected]);
+
+  const stats = useMemo(() => {
+    const byCat = summarizeByCategory(filtered);
+    const highConfidence = filtered.filter((d) => d.classification.confidence === "high").length;
+    const persistent = filtered.filter((d) => d.classification.persistenceDays >= 2).length;
+    const industrial = filtered.filter((d) => ["industrial_persistent", "gas_flare", "mining_heat"].includes(d.classification.key)).length;
+    return { byCat, highConfidence, persistent, industrial };
+  }, [filtered]);
+
+  const watchlist = useMemo(() => topPersistent(filtered, 10), [filtered]);
+
+  const onSelect = (d: EnrichedDetection) => {
+    setSelectedId(d.id);
+    const el = document.getElementById("evidence-panel");
+    if (el && window.innerWidth < 1100) {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  };
+
+  return (
+    <div style={{ background: "#0D0E10", minHeight: "100vh", color: "#EFEFEF" }}>
+      {/* Header */}
+      <header style={{ borderBottom: "1px solid #636363", background: "#0D0E10", position: "sticky", top: 0, zIndex: 50 }}>
+        <div className="container-shell" style={{ paddingTop: 28, paddingBottom: 28, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 30 }}>
+          <div style={{ display: "flex", alignItems: "baseline", gap: 14 }}>
+            <a href="#top" style={{ textDecoration: "none" }}>
+              <span style={{ fontSize: "1.375rem", fontWeight: 400, letterSpacing: "-0.01em", color: "#EFEFEF" }}>AgniTrace</span>
+            </a>
+            <span className="t-label" style={{ color: "#767676", display: "none" }}>THERMAL INTELLIGENCE</span>
+          </div>
+          <nav style={{ display: "flex", gap: 28, alignItems: "center", flexWrap: "wrap" }}>
+            <a className="t-nav" href="#console" style={{ color: "#EFEFEF", fontSize: "1rem" }}>Console</a>
+            <a className="t-nav" href="#watchlist" style={{ color: "#EFEFEF", fontSize: "1rem" }}>Watchlist</a>
+            <a className="t-nav" href="#method" style={{ color: "#EFEFEF", fontSize: "1rem" }}>Method</a>
+            <a className="t-nav" href="#sources" style={{ color: "#EFEFEF", fontSize: "1rem" }}>Sources</a>
+          </nav>
+        </div>
+      </header>
+
+      {/* Hero */}
+      <section id="top" style={{ background: "#0D0E10", borderBottom: "1px solid #636363" }}>
+        <div className="container-shell" style={{ paddingTop: "min(18vw, 180px)", paddingBottom: "min(14vw, 140px)" }}>
+          <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 28 }}>NASA FIRMS + OPENSTREETMAP / INDIA</p>
+          <h1 className="t-hero-display" style={{ margin: 0, maxWidth: 1100 }}>
+            See the heat.
+            <br />
+            Know the source.
+          </h1>
+          <p className="t-body-large" style={{ color: "#AAAAAA", marginTop: 36, maxWidth: 760 }}>
+            AgniTrace reads real satellite thermal detections and classifies each one with evidence.
+            It helps you tell crop burning from forest fire, industrial heat, gas flares, mining, and waste burning.
+          </p>
+          <div style={{ marginTop: 44, display: "flex", gap: 16, flexWrap: "wrap", alignItems: "center" }}>
+            <a className="btn-outline" href="#console">Open the console</a>
+            <a className="btn-text" href="#method" style={{ color: "#EFEFEF" }}>How it works</a>
+          </div>
+        </div>
+      </section>
+
+      {/* Status bar */}
+      <section style={{ background: "#1E1F2B", borderBottom: "1px solid #636363" }}>
+        <div className="container-shell" style={{ paddingTop: 18, paddingBottom: 18, display: "flex", justifyContent: "space-between", gap: 20, flexWrap: "wrap", alignItems: "center" }}>
+          <div style={{ display: "flex", gap: 18, alignItems: "center", flexWrap: "wrap" }}>
+            <span className="t-label" style={{ color: "#AAAAAA" }}>DATA STATUS</span>
+            <span style={{ fontSize: 14, color: "#EFEFEF" }}>
+              {loading ? "Loading real FIRMS data..." : data?.meta.sourceLabel || "No data"}
+            </span>
+            {data && (
+              <span className="tag">
+                <span className="tag-dot" style={{ background: data.meta.isFallback ? "#D97706" : "#22C55E" }} />
+                {data.meta.isFallback ? "Real snapshot (fallback)" : "Live feed"}
+              </span>
+            )}
+          </div>
+          <div style={{ display: "flex", gap: 18, alignItems: "center", flexWrap: "wrap" }}>
+            {data && <span style={{ fontSize: 13, color: "#AAAAAA" }}>Updated: {formatTime(data.meta.fetchedAt)}</span>}
+            <button className="btn-text" onClick={() => load(true)} style={{ padding: 0, fontSize: 13, color: "#EFEFEF" }} disabled={refreshing}>
+              {refreshing ? "Refreshing..." : "Refresh data"}
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* Console */}
+      <section id="console" className="section-pad" style={{ background: "#0D0E10", borderBottom: "1px solid #636363" }}>
+        <div className="container-shell">
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 30, alignItems: "flex-end", flexWrap: "wrap", marginBottom: 50 }}>
+            <div>
+              <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 18 }}>LIVE CONSOLE</p>
+              <h2 className="t-section-display" style={{ margin: 0, maxWidth: 900 }}>Thermal detections, classified.</h2>
+            </div>
+            <p className="t-body" style={{ color: "#AAAAAA", maxWidth: 520, margin: 0 }}>
+              Each point is a real NASA FIRMS detection. Select a point to see its evidence, nearby context, and a map link you can verify yourself.
+            </p>
+          </div>
+
+          {/* Stats */}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 30, marginBottom: 40 }} className="stats-grid">
+            <div style={{ borderTop: "1px solid #636363", paddingTop: 20 }}>
+              <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 14 }}>DETECTIONS IN VIEW</p>
+              <div className="stat-value">{loading ? "..." : filtered.length}</div>
+              <p className="t-body" style={{ color: "#767676", marginTop: 10, fontSize: 14 }}>real satellite records</p>
+            </div>
+            <div style={{ borderTop: "1px solid #636363", paddingTop: 20 }}>
+              <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 14 }}>HIGH CONFIDENCE</p>
+              <div className="stat-value">{loading ? "..." : stats.highConfidence}</div>
+              <p className="t-body" style={{ color: "#767676", marginTop: 10, fontSize: 14 }}>strong evidence match</p>
+            </div>
+            <div style={{ borderTop: "1px solid #636363", paddingTop: 20 }}>
+              <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 14 }}>REPEATING SOURCES</p>
+              <div className="stat-value">{loading ? "..." : stats.persistent}</div>
+              <p className="t-body" style={{ color: "#767676", marginTop: 10, fontSize: 14 }}>seen on more than one day</p>
+            </div>
+            <div style={{ borderTop: "1px solid #636363", paddingTop: 20 }}>
+              <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 14 }}>INDUSTRIAL/MINING</p>
+              <div className="stat-value">{loading ? "..." : stats.industrial}</div>
+              <p className="t-body" style={{ color: "#767676", marginTop: 10, fontSize: 14 }}>persistent or industrial signals</p>
+            </div>
+          </div>
+
+          {/* Filters */}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 20, marginBottom: 30 }} className="filters-grid">
+            <div>
+              <label className="t-label" style={{ color: "#AAAAAA", display: "block", marginBottom: 10 }}>SOURCE TYPE</label>
+              <select className="filter-select" value={filters.category} onChange={(e) => setFilters({ ...filters, category: e.target.value as Filters["category"] })}>
+                <option value="all">All types</option>
+                {CATEGORY_ORDER.map((k) => (
+                  <option key={k} value={k}>{CATEGORY_META[k].shortLabel}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="t-label" style={{ color: "#AAAAAA", display: "block", marginBottom: 10 }}>DAY / NIGHT</label>
+              <select className="filter-select" value={filters.daynight} onChange={(e) => setFilters({ ...filters, daynight: e.target.value as Filters["daynight"] })}>
+                <option value="all">All</option>
+                <option value="D">Day</option>
+                <option value="N">Night</option>
+              </select>
+            </div>
+            <div>
+              <label className="t-label" style={{ color: "#AAAAAA", display: "block", marginBottom: 10 }}>CONFIDENCE</label>
+              <select className="filter-select" value={filters.confidence} onChange={(e) => setFilters({ ...filters, confidence: e.target.value as Filters["confidence"] })}>
+                <option value="all">All</option>
+                <option value="high">High</option>
+                <option value="medium">Medium</option>
+                <option value="low">Low</option>
+              </select>
+            </div>
+            <div>
+              <label className="t-label" style={{ color: "#AAAAAA", display: "block", marginBottom: 10 }}>MIN FRP (MW)</label>
+              <select className="filter-select" value={String(filters.minFrp)} onChange={(e) => setFilters({ ...filters, minFrp: Number(e.target.value) })}>
+                <option value="0">Any</option>
+                <option value="5">5+</option>
+                <option value="10">10+</option>
+                <option value="25">25+</option>
+                <option value="50">50+</option>
+              </select>
+            </div>
+            <div>
+              <label className="t-label" style={{ color: "#AAAAAA", display: "block", marginBottom: 10 }}>SEARCH (LAT/LON/TYPE)</label>
+              <input
+                className="filter-select"
+                style={{ cursor: "text" }}
+                placeholder="e.g. 28.6, 77.2 or crop"
+                value={filters.search}
+                onChange={(e) => setFilters({ ...filters, search: e.target.value })}
+              />
+            </div>
+          </div>
+
+          {/* Map + Evidence */}
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.6fr) minmax(0, 1fr)", gap: 30, alignItems: "stretch" }} className="console-grid">
+            <div>
+              {error ? (
+                <div className="map-wrap" style={{ display: "flex", alignItems: "center", justifyContent: "center", padding: 30 }}>
+                  <div>
+                    <p className="t-body-large" style={{ color: "#EFEFEF", marginBottom: 10 }}>Could not load data.</p>
+                    <p className="t-body" style={{ color: "#AAAAAA", marginBottom: 20 }}>{error}</p>
+                    <button className="btn-outline" onClick={() => load()}>Try again</button>
+                  </div>
+                </div>
+              ) : (
+                <FireMap detections={filtered} selectedId={selected?.id || null} onSelect={onSelect} />
+              )}
+              <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 16 }}>
+                {CATEGORY_ORDER.filter((k) => (stats.byCat[k] || 0) > 0).slice(0, 6).map((k) => (
+                  <span key={k} className="tag">
+                    <span className="tag-dot" style={{ background: CATEGORY_META[k].color }} />
+                    {CATEGORY_META[k].shortLabel} ({stats.byCat[k]})
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            {/* Evidence panel */}
+            <div id="evidence-panel" className="panel-white" style={{ padding: 0, overflow: "hidden", minHeight: 620, display: "flex", flexDirection: "column" }}>
+              <div style={{ padding: "24px 28px", borderBottom: "1px solid #D9D9D9", display: "flex", justifyContent: "space-between", gap: 16, alignItems: "flex-start" }}>
+                <div>
+                  <p className="t-label" style={{ color: "#767676", marginBottom: 10 }}>EVIDENCE PANEL</p>
+                  <p className="t-body-large" style={{ color: "#1E1F2B", margin: 0 }}>
+                    {selected ? "Selected thermal detection" : "Select a point on the map"}
+                  </p>
+                </div>
+                {selected && (
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "6px 10px", border: "1px solid #D9D9D9", fontSize: 11, color: "#1E1F2B" }}>
+                    <span className="tag-dot" style={{ background: CATEGORY_META[selected.classification.key].color }} />
+                    {selected.classification.confidence} confidence
+                  </span>
+                )}
+              </div>
+
+              {!selected ? (
+                <div style={{ padding: 28, color: "#767676" }} className="t-body">
+                  Click any point on the map to see its classification and evidence.
+                </div>
+              ) : (
+                <div style={{ padding: 28, overflowY: "auto", flex: 1 }}>
+                  <p className="t-label" style={{ color: "#767676", marginBottom: 10 }}>CLASSIFICATION</p>
+                  <h3 style={{ margin: "0 0 8px 0", fontSize: 28, lineHeight: 1.15, letterSpacing: "-0.02em", fontWeight: 400, color: "#1E1F2B" }}>
+                    {selected.classification.label}
+                  </h3>
+                  <p className="t-body" style={{ color: "#5A5A5A", marginTop: 0, marginBottom: 20 }}>
+                    {CATEGORY_META[selected.classification.key].description}
+                  </p>
+
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 24 }}>
+                    <div style={{ borderTop: "1px solid #D9D9D9", paddingTop: 12 }}>
+                      <p className="t-label" style={{ color: "#767676", marginBottom: 6 }}>CONFIDENCE SCORE</p>
+                      <p style={{ margin: 0, fontSize: 24, color: "#1E1F2B", letterSpacing: "-0.02em" }}>{selected.classification.score}/100</p>
+                    </div>
+                    <div style={{ borderTop: "1px solid #D9D9D9", paddingTop: 12 }}>
+                      <p className="t-label" style={{ color: "#767676", marginBottom: 6 }}>PERSISTENCE</p>
+                      <p style={{ margin: 0, fontSize: 24, color: "#1E1F2B", letterSpacing: "-0.02em" }}>{selected.classification.persistenceDays} day{selected.classification.persistenceDays === 1 ? "" : "s"}</p>
+                    </div>
+                  </div>
+
+                  <div style={{ marginBottom: 24 }}>
+                    <p className="t-label" style={{ color: "#767676", marginBottom: 10 }}>WHY THIS LABEL</p>
+                    <ul style={{ margin: 0, paddingLeft: 18, color: "#1E1F2B" }}>
+                      {selected.classification.reasons.map((r, i) => (
+                        <li key={i} className="t-body" style={{ marginBottom: 8, color: "#333" }}>{r}</li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <div style={{ marginBottom: 24 }}>
+                    <p className="t-label" style={{ color: "#767676", marginBottom: 10 }}>SATELLITE RECORD (REAL FIRMS DATA)</p>
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px 16px" }}>
+                      {[
+                        ["Source", selected.source],
+                        ["Satellite", `${selected.instrument} ${selected.satellite}`],
+                        ["Detected", formatAcq(selected.acq_date, selected.acq_time)],
+                        ["Coordinates", formatCoord(selected.latitude, selected.longitude)],
+                        ["FRP", `${selected.frp.toFixed(2)} MW`],
+                        ["Brightness", `${selected.brightness.toFixed(2)} K`],
+                        ["Day/Night", selected.daynight === "N" ? "Night" : "Day"],
+                        ["FIRMS confidence", confidenceLabel(selected.confidence)],
+                      ].map(([k, v]) => (
+                        <div key={k}>
+                          <p className="t-label" style={{ color: "#767676", marginBottom: 4 }}>{k}</p>
+                          <p className="t-body" style={{ color: "#1E1F2B", margin: 0, fontSize: 14 }}>{v}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div style={{ marginBottom: 24 }}>
+                    <p className="t-label" style={{ color: "#767676", marginBottom: 10 }}>NEARBY CONTEXT (OPENSTREETMAP)</p>
+                    {contextLoading ? (
+                      <p className="t-body" style={{ color: "#767676", margin: 0 }}>Loading nearby place context...</p>
+                    ) : context ? (
+                      <div>
+                        {context.placeName && (
+                          <p className="t-body" style={{ color: "#1E1F2B", marginTop: 0, marginBottom: 10, fontSize: 14 }}>
+                            <span style={{ color: "#767676" }}>Area: </span>{context.placeName}
+                          </p>
+                        )}
+                        <p className="t-body" style={{ color: "#1E1F2B", marginTop: 0, marginBottom: 10, fontSize: 14 }}>{context.landContext}</p>
+                        {context.nearbyFeatures.length > 0 ? (
+                          <ul style={{ margin: 0, paddingLeft: 18 }}>
+                            {context.nearbyFeatures.slice(0, 5).map((f, i) => (
+                              <li key={i} className="t-body" style={{ color: "#333", marginBottom: 6, fontSize: 14 }}>
+                                {f.name} <span style={{ color: "#767676" }}>({f.category}, {f.distanceKm.toFixed(2)} km)</span>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p className="t-body" style={{ color: "#767676", margin: 0, fontSize: 14 }}>
+                            No tagged industrial/land use feature found within 3 km in OpenStreetMap. This does not rule out a source; it may be missing from OSM.
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="t-body" style={{ color: "#767676", margin: 0 }}>No context loaded.</p>
+                    )}
+                  </div>
+
+                  <div style={{ borderTop: "1px solid #D9D9D9", paddingTop: 20, display: "flex", gap: 12, flexWrap: "wrap" }}>
+                    <a className="btn-filled" href={googleSatelliteUrl(selected.latitude, selected.longitude)} target="_blank" rel="noreferrer">
+                      Verify on satellite view
+                    </a>
+                    <a className="btn-outline" style={{ color: "#1E1F2B", borderColor: "#767676" }} href={googleMapsUrl(selected.latitude, selected.longitude)} target="_blank" rel="noreferrer">
+                      Open in Google Maps
+                    </a>
+                    <a className="btn-outline" style={{ color: "#1E1F2B", borderColor: "#767676" }} href={googleEarthUrl(selected.latitude, selected.longitude)} target="_blank" rel="noreferrer">
+                      Google Earth
+                    </a>
+                  </div>
+                  <p className="t-label" style={{ color: "#767676", marginTop: 14 }}>
+                    OPEN THE LOCATION YOURSELF TO VERIFY THE SOURCE
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Watchlist */}
+      <section id="watchlist" className="section-pad" style={{ background: "#1E1F2B", borderBottom: "1px solid #636363" }}>
+        <div className="container-shell">
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 30, alignItems: "flex-end", flexWrap: "wrap", marginBottom: 50 }}>
+            <div>
+              <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 18 }}>PERSISTENCE WATCHLIST</p>
+              <h2 className="t-section-display" style={{ margin: 0, maxWidth: 900 }}>Sources that keep coming back.</h2>
+            </div>
+            <p className="t-body" style={{ color: "#AAAAAA", maxWidth: 520, margin: 0 }}>
+              Locations detected on more than one day deserve attention. Repeating heat at the same spot is a strong signal of industrial activity, flaring, mining, or ongoing burning.
+            </p>
+          </div>
+
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 860 }}>
+              <thead>
+                <tr style={{ borderBottom: "1px solid #636363" }}>
+                  {["Location", "Classification", "Days seen", "FRP (MW)", "Last seen", "Action"].map((h) => (
+                    <th key={h} className="t-label" style={{ color: "#AAAAAA", textAlign: "left", padding: "14px 12px 14px 0", fontWeight: 400 }}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {watchlist.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="t-body" style={{ padding: "20px 0", color: "#AAAAAA" }}>No repeating sources in the current view.</td>
+                  </tr>
+                ) : (
+                  watchlist.map((d) => (
+                    <tr key={d.id} style={{ borderBottom: "1px solid #3A3B45", cursor: "pointer" }} onClick={() => onSelect(d)}>
+                      <td className="t-body" style={{ padding: "16px 12px 16px 0", color: "#EFEFEF", fontSize: 14 }}>
+                        {formatCoord(d.latitude, d.longitude)}
+                      </td>
+                      <td style={{ padding: "16px 12px 16px 0" }}>
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 14, color: "#EFEFEF" }}>
+                          <span className="tag-dot" style={{ background: CATEGORY_META[d.classification.key].color }} />
+                          {d.classification.shortLabel}
+                        </span>
+                      </td>
+                      <td className="t-body" style={{ padding: "16px 12px 16px 0", color: "#EFEFEF", fontSize: 14 }}>{d.classification.persistenceDays}</td>
+                      <td className="t-body" style={{ padding: "16px 12px 16px 0", color: "#EFEFEF", fontSize: 14 }}>{d.frp.toFixed(2)}</td>
+                      <td className="t-body" style={{ padding: "16px 12px 16px 0", color: "#AAAAAA", fontSize: 14 }}>{formatAcq(d.acq_date, d.acq_time)}</td>
+                      <td style={{ padding: "16px 0 16px 0" }}>
+                        <button className="btn-text" style={{ padding: 0, fontSize: 14, color: "#EFEFEF" }} onClick={(e) => { e.stopPropagation(); onSelect(d); document.getElementById("console")?.scrollIntoView({ behavior: "smooth" }); }}>
+                          View evidence
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      {/* Impact */}
+      <section className="section-pad" style={{ background: "#FFFFFF", color: "#1E1F2B", borderBottom: "1px solid #D9D9D9" }}>
+        <div className="container-shell">
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1.2fr)", gap: 60, alignItems: "start" }} className="impact-grid">
+            <div>
+              <p className="t-label" style={{ color: "#767676", marginBottom: 18 }}>IMPACT VIEW</p>
+              <h2 className="t-section-display" style={{ margin: 0, color: "#1E1F2B" }}>From raw hotspots to action.</h2>
+              <p className="t-body-large" style={{ color: "#444", marginTop: 28, maxWidth: 520 }}>
+                A heat dot is not enough. AgniTrace turns satellite detections into a clear breakdown that helps teams decide what needs urgent response, what needs monitoring, and what affects air quality and emissions.
+              </p>
+              <div style={{ marginTop: 36, borderTop: "1px solid #D9D9D9", paddingTop: 20 }}>
+                <p className="t-label" style={{ color: "#767676", marginBottom: 10 }}>HOW THIS SUPPORTS ACTION</p>
+                <div style={{ display: "grid", gap: 14 }}>
+                  {[
+                    ["Crop burning", "Helps pollution control teams spot seasonal burning clusters and act early."],
+                    ["Industrial / flare / mining", "Helps regulators monitor repeating sources and check compliance."],
+                    ["Forest or vegetation fire", "Helps disaster and forest teams see active fire signals fast."],
+                    ["Waste burning", "Helps city and local bodies find landfill or urban burning hotspots."],
+                  ].map(([title, desc]) => (
+                    <div key={title} style={{ display: "grid", gridTemplateColumns: "180px 1fr", gap: 16 }} className="impact-row">
+                      <p className="t-body" style={{ margin: 0, color: "#1E1F2B" }}>{title}</p>
+                      <p className="t-body" style={{ margin: 0, color: "#5A5A5A" }}>{desc}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <p className="t-label" style={{ color: "#767676", marginBottom: 18 }}>BREAKDOWN (CURRENT VIEW)</p>
+              <div style={{ display: "grid", gap: 0 }}>
+                {CATEGORY_ORDER.filter((k) => (stats.byCat[k] || 0) > 0 || k === "unknown").map((k) => {
+                  const count = stats.byCat[k] || 0;
+                  const total = filtered.length || 1;
+                  const pct = (count / total) * 100;
+                  return (
+                    <div key={k} style={{ display: "grid", gridTemplateColumns: "220px 1fr 60px", gap: 16, alignItems: "center", padding: "14px 0", borderBottom: "1px solid #E5E5E5" }} className="breakdown-row">
+                      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                        <span className="tag-dot" style={{ background: CATEGORY_META[k].color }} />
+                        <span className="t-body" style={{ color: "#1E1F2B", fontSize: 14 }}>{CATEGORY_META[k].shortLabel}</span>
+                      </div>
+                      <div style={{ height: 6, background: "#EFEFEF", position: "relative" }}>
+                        <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `${pct}%`, background: CATEGORY_META[k].color }} />
+                      </div>
+                      <div className="t-body" style={{ color: "#1E1F2B", fontSize: 14, textAlign: "right" }}>{count}</div>
+                    </div>
+                  );
+                })}
+              </div>
+              <p className="t-body" style={{ color: "#767676", marginTop: 18, fontSize: 14 }}>
+                Counts are based on real FIRMS records currently loaded in the console.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Methodology */}
+      <section id="method" className="section-pad" style={{ background: "#0D0E10", borderBottom: "1px solid #636363" }}>
+        <div className="container-shell">
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 0.9fr) minmax(0, 1.1fr)", gap: 60 }} className="method-grid">
+            <div>
+              <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 18 }}>METHOD</p>
+              <h2 className="t-section-display" style={{ margin: 0 }}>Simple rules. Real evidence.</h2>
+              <p className="t-body-large" style={{ color: "#AAAAAA", marginTop: 28, maxWidth: 520 }}>
+                AgniTrace does not guess blindly. It combines satellite signals with map context and shows the reason for every label.
+              </p>
+            </div>
+            <div style={{ display: "grid", gap: 0 }}>
+              {[
+                ["01", "Collect", "Load real thermal anomaly detections from NASA FIRMS (satellite, time, coordinates, FRP, brightness, confidence)."],
+                ["02", "Group", "Check whether the same location appears again on other days. Repetition suggests a fixed source like a plant, flare, or mine."],
+                ["03", "Context", "Fetch nearby real world features from OpenStreetMap (industrial area, farm, mine, forest, landfill, power plant)."],
+                ["04", "Classify", "Apply transparent rules using FIRMS type, persistence, FRP, day/night, season, and map context to assign a likely source."],
+                ["05", "Explain", "Show the evidence and a confidence score. If evidence is weak, mark it as needs review instead of overclaiming."],
+              ].map(([num, title, desc]) => (
+                <div key={num} style={{ display: "grid", gridTemplateColumns: "60px 160px 1fr", gap: 20, padding: "22px 0", borderBottom: "1px solid #3A3B45" }} className="method-row">
+                  <span className="t-label" style={{ color: "#767676" }}>{num}</span>
+                  <span className="t-body-large" style={{ color: "#EFEFEF" }}>{title}</span>
+                  <span className="t-body" style={{ color: "#AAAAAA" }}>{desc}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Sources */}
+      <section id="sources" className="section-pad" style={{ background: "#1E1F2B", borderBottom: "1px solid #636363" }}>
+        <div className="container-shell">
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 0.9fr) minmax(0, 1.1fr)", gap: 60 }} className="method-grid">
+            <div>
+              <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 18 }}>DATA SOURCES</p>
+              <h2 className="t-section-display" style={{ margin: 0 }}>Real data only.</h2>
+              <p className="t-body-large" style={{ color: "#AAAAAA", marginTop: 28, maxWidth: 520 }}>
+                No synthetic data. No fake demo rows. Every detection shown in the console comes from NASA FIRMS records.
+              </p>
+            </div>
+            <div style={{ display: "grid", gap: 24 }}>
+              <div style={{ borderTop: "1px solid #636363", paddingTop: 20 }}>
+                <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 10 }}>NASA FIRMS</p>
+                <p className="t-body" style={{ color: "#EFEFEF", marginTop: 0, marginBottom: 8 }}>
+                  Fire Information for Resource Management System. Real satellite thermal anomaly detections from VIIRS and MODIS.
+                </p>
+                <a className="btn-text" style={{ color: "#EFEFEF", padding: 0, fontSize: 14 }} href="https://firms.modaps.eosdis.nasa.gov/" target="_blank" rel="noreferrer">
+                  firms.modaps.eosdis.nasa.gov
+                </a>
+              </div>
+              <div style={{ borderTop: "1px solid #636363", paddingTop: 20 }}>
+                <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 10 }}>OPENSTREETMAP</p>
+                <p className="t-body" style={{ color: "#EFEFEF", marginTop: 0, marginBottom: 8 }}>
+                  Real map features and place context (industrial areas, land use, mines, power plants, forests, farmland) via Overpass and Nominatim.
+                </p>
+                <a className="btn-text" style={{ color: "#EFEFEF", padding: 0, fontSize: 14 }} href="https://www.openstreetmap.org/" target="_blank" rel="noreferrer">
+                  openstreetmap.org
+                </a>
+              </div>
+              <div style={{ borderTop: "1px solid #636363", paddingTop: 20 }}>
+                <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 10 }}>PROBLEM CONTEXT</p>
+                <p className="t-body" style={{ color: "#EFEFEF", marginTop: 0, marginBottom: 8 }}>
+                  Built for SIH 2026 Problem Statement SIH26162 (National Technical Research Organisation): AI based detection and classification of industrial fires and persistent thermal sources using NASA FIRMS, OSM and satellite data.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Footer */}
+      <footer style={{ background: "#0D0E10", paddingTop: 90, paddingBottom: 90 }}>
+        <div className="container-shell">
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 2fr)", gap: 60 }} className="footer-grid">
+            <div>
+              <p style={{ fontSize: 24, margin: 0, letterSpacing: "-0.01em", color: "#EFEFEF" }}>AgniTrace</p>
+              <p className="t-body" style={{ color: "#AAAAAA", marginTop: 16, maxWidth: 320 }}>
+                Thermal source intelligence built on real satellite data.
+              </p>
+              <div style={{ marginTop: 28, display: "flex", gap: 12, flexWrap: "wrap" }}>
+                <a className="pill-btn" href="https://firms.modaps.eosdis.nasa.gov/" target="_blank" rel="noreferrer">FIRMS</a>
+                <a className="pill-btn" href="https://www.openstreetmap.org/" target="_blank" rel="noreferrer">OSM</a>
+              </div>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 30 }} className="footer-links">
+              <div>
+                <p className="t-label" style={{ color: "#767676", marginBottom: 16 }}>PRODUCT</p>
+                <div style={{ display: "grid", gap: 12 }}>
+                  <a className="t-body" style={{ color: "#EFEFEF", fontSize: 14 }} href="#console">Console</a>
+                  <a className="t-body" style={{ color: "#EFEFEF", fontSize: 14 }} href="#watchlist">Watchlist</a>
+                  <a className="t-body" style={{ color: "#EFEFEF", fontSize: 14 }} href="#method">Method</a>
+                </div>
+              </div>
+              <div>
+                <p className="t-label" style={{ color: "#767676", marginBottom: 16 }}>DATA</p>
+                <div style={{ display: "grid", gap: 12 }}>
+                  <a className="t-body" style={{ color: "#EFEFEF", fontSize: 14 }} href="https://firms.modaps.eosdis.nasa.gov/" target="_blank" rel="noreferrer">NASA FIRMS</a>
+                  <a className="t-body" style={{ color: "#EFEFEF", fontSize: 14 }} href="https://www.openstreetmap.org/" target="_blank" rel="noreferrer">OpenStreetMap</a>
+                  <a className="t-body" style={{ color: "#EFEFEF", fontSize: 14 }} href="https://overpass-api.de/" target="_blank" rel="noreferrer">Overpass API</a>
+                </div>
+              </div>
+              <div>
+                <p className="t-label" style={{ color: "#767676", marginBottom: 16 }}>CONTEXT</p>
+                <div style={{ display: "grid", gap: 12 }}>
+                  <span className="t-body" style={{ color: "#EFEFEF", fontSize: 14 }}>SIH 2026 / SIH26162</span>
+                  <span className="t-body" style={{ color: "#EFEFEF", fontSize: 14 }}>NTRO</span>
+                  <span className="t-body" style={{ color: "#EFEFEF", fontSize: 14 }}>Disaster Management</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div style={{ marginTop: 60, paddingTop: 24, borderTop: "1px solid #3A3B45", display: "flex", justifyContent: "space-between", gap: 20, flexWrap: "wrap" }}>
+            <p className="t-body" style={{ color: "#767676", margin: 0, fontSize: 14 }}>
+              Built for SIH 2026. Real satellite data from NASA FIRMS. Map context from OpenStreetMap.
+            </p>
+            <p className="t-body" style={{ color: "#767676", margin: 0, fontSize: 14 }}>
+              AgniTrace
+            </p>
+          </div>
+        </div>
+      </footer>
+
+      <style jsx>{`
+        @media (max-width: 1100px) {
+          .console-grid { grid-template-columns: 1fr !important; }
+          .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+          .filters-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+          .impact-grid { grid-template-columns: 1fr !important; }
+          .method-grid { grid-template-columns: 1fr !important; }
+          .footer-grid { grid-template-columns: 1fr !important; }
+        }
+        @media (max-width: 700px) {
+          .stats-grid { grid-template-columns: 1fr !important; }
+          .filters-grid { grid-template-columns: 1fr !important; }
+          .footer-links { grid-template-columns: 1fr !important; }
+          .impact-row { grid-template-columns: 1fr !important; gap: 4px !important; }
+          .breakdown-row { grid-template-columns: 140px 1fr 40px !important; gap: 10px !important; }
+          .method-row { grid-template-columns: 40px 1fr !important; gap: 10px !important; }
+          .method-row span:nth-child(3) { grid-column: 1 / -1; }
+        }
+      `}</style>
+    </div>
+  );
+}

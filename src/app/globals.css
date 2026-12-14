@@ -1,0 +1,411 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --ink: #1E1F2B;
+  --ink-deep: #0D0E10;
+  --ink-muted: #1E2124;
+  --canvas: #FFFFFF;
+  --surface: #EFEFEF;
+  --surface-warm: #AAAAAA;
+  --surface-cool: #ABABAB;
+  --border: #636363;
+  --border-light: #767676;
+  --text-primary: #1E1F2B;
+  --text-inverse: #EFEFEF;
+  --text-muted: #767676;
+
+  --font-body: "Albert Sans", "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Albert Sans", "Helvetica Neue", Arial, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  background: var(--ink-deep);
+}
+
+body {
+  margin: 0;
+  background: var(--ink-deep);
+  color: var(--text-inverse);
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.429;
+  font-weight: 400;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: none;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+input, select {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: none;
+  padding: 0;
+  margin: 0;
+  outline: none;
+}
+
+/* Typography tokens (Palantir DESIGN.md) */
+.t-hero-display {
+  font-family: var(--font-display);
+  font-size: clamp(2.75rem, 7vw, 5rem);
+  font-weight: 400;
+  line-height: 0.975;
+  letter-spacing: -0.0425em;
+}
+
+.t-section-display {
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 5vw, 4.5rem);
+  font-weight: 400;
+  line-height: 0.972;
+  letter-spacing: -0.02em;
+}
+
+.t-headline-large {
+  font-family: var(--font-display);
+  font-size: clamp(2.5rem, 6vw, 6.25rem);
+  font-weight: 400;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.t-body-large {
+  font-family: var(--font-body);
+  font-size: 1.125rem;
+  font-weight: 400;
+  line-height: 1.389;
+  letter-spacing: normal;
+}
+
+.t-body {
+  font-family: var(--font-body);
+  font-size: 1rem;
+  font-weight: 400;
+  line-height: 1.429;
+  letter-spacing: normal;
+}
+
+.t-label {
+  font-family: var(--font-display);
+  font-size: 0.625rem;
+  font-weight: 400;
+  line-height: 1.6;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.t-nav {
+  font-family: var(--font-body);
+  font-size: 1.125rem;
+  font-weight: 400;
+  line-height: 1.389;
+  letter-spacing: normal;
+}
+
+/* Layout helpers */
+.container-shell {
+  width: 100%;
+  max-width: 1440px;
+  margin-left: auto;
+  margin-right: auto;
+  padding-left: 30px;
+  padding-right: 30px;
+}
+
+.section-pad {
+  padding-top: 100px;
+  padding-bottom: 100px;
+}
+
+.hairline-b {
+  border-bottom: 1px solid var(--border);
+}
+
+.hairline-t {
+  border-top: 1px solid var(--border);
+}
+
+.hairline {
+  border: 1px solid var(--border);
+}
+
+/* Buttons (Palantir spec) */
+.btn-outline {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 19px;
+  border: 1px solid var(--border-light);
+  background: transparent;
+  color: var(--text-inverse);
+  font-size: 1rem;
+  line-height: 1.429;
+  border-radius: 0;
+  transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+  white-space: nowrap;
+}
+
+.btn-outline:hover {
+  background: var(--text-inverse);
+  color: var(--ink-deep);
+  border-color: var(--text-inverse);
+}
+
+.btn-outline:focus-visible,
+.btn-filled:focus-visible,
+.btn-text:focus-visible,
+.pill-btn:focus-visible,
+.input-underline:focus-visible,
+.filter-select:focus-visible {
+  outline: 2px solid var(--surface);
+  outline-offset: 2px;
+}
+
+.btn-filled {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 19px;
+  border: 1px solid var(--ink);
+  background: var(--ink);
+  color: var(--text-inverse);
+  font-size: 1rem;
+  line-height: 1.429;
+  border-radius: 0;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+
+.btn-filled:hover {
+  background: transparent;
+  color: var(--ink);
+}
+
+.btn-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 1rem;
+  line-height: 1.429;
+  border-radius: 0;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 18px;
+  border: 1px solid var(--border-light);
+  border-radius: 60px;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: var(--text-inverse);
+  background: transparent;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+
+.pill-btn:hover {
+  background: var(--text-inverse);
+  color: var(--ink-deep);
+}
+
+.pill-btn.active {
+  background: var(--text-inverse);
+  color: var(--ink-deep);
+  border-color: var(--text-inverse);
+}
+
+/* Input (Palantir spec: underline only) */
+.input-underline {
+  width: 100%;
+  padding: 10px 2px;
+  border: none;
+  border-bottom: 1px solid var(--ink);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 1rem;
+  line-height: 1.429;
+}
+
+.input-underline::placeholder {
+  color: var(--surface-cool);
+}
+
+/* Filter select on dark */
+.filter-select {
+  appearance: none;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-inverse);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.filter-select option {
+  background: #1E1F2B;
+  color: #EFEFEF;
+}
+
+/* Panel */
+.panel-dark {
+  background: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 0;
+}
+
+.panel-white {
+  background: var(--canvas);
+  color: var(--text-primary);
+  border: 1px solid #D9D9D9;
+  border-radius: 10px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+}
+
+/* Stat */
+.stat-value {
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 4vw, 3.5rem);
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: var(--text-inverse);
+}
+
+.stat-value-dark {
+  color: var(--text-primary);
+}
+
+/* Map */
+.map-wrap {
+  width: 100%;
+  height: 100%;
+  min-height: 620px;
+  background: #111315;
+  border: 1px solid var(--border);
+}
+
+.leaflet-container {
+  width: 100%;
+  height: 100%;
+  min-height: 620px;
+  background: #111315;
+  font-family: var(--font-body);
+}
+
+.leaflet-control-zoom a {
+  background: #1E1F2B !important;
+  color: #EFEFEF !important;
+  border-color: #636363 !important;
+  border-radius: 0 !important;
+}
+
+.leaflet-control-attribution {
+  background: rgba(30, 31, 43, 0.85) !important;
+  color: #AAAAAA !important;
+  font-size: 10px !important;
+}
+.leaflet-control-attribution a {
+  color: #EFEFEF !important;
+}
+
+.leaflet-popup-content-wrapper {
+  background: #FFFFFF;
+  color: #1E1F2B;
+  border-radius: 10px;
+  box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+  border: 1px solid #D9D9D9;
+}
+.leaflet-popup-tip {
+  background: #FFFFFF;
+}
+.leaflet-popup-content {
+  margin: 14px 16px;
+  font-family: var(--font-body);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* Tag */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  font-size: 0.6875rem;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+  color: var(--surface);
+  background: transparent;
+}
+
+.tag-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex: 0 0 auto;
+}
+
+/* Divider */
+.divider-v {
+  width: 1px;
+  background: var(--border);
+  align-self: stretch;
+}
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: #141517; }
+::-webkit-scrollbar-thumb { background: #636363; }
+::-webkit-scrollbar-thumb:hover { background: #767676; }
+
+@media (max-width: 900px) {
+  .section-pad {
+    padding-top: 72px;
+    padding-bottom: 72px;
+  }
+  .container-shell {
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+  .map-wrap, .leaflet-container {
+    min-height: 420px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  * { transition: none !important; animation: none !important; }
+}

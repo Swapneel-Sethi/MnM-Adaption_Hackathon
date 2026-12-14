@@ -1,0 +1,283 @@
+import type { Classification, EnrichedDetection, FireDetection } from "./types";
+import { gridKey } from "./geo";
+import { CATEGORY_META } from "./constants";
+
+function getSeason(month: number): string {
+  if (month >= 3 && month <= 5) return "pre-monsoon (Mar-May)";
+  if (month >= 6 && month <= 9) return "monsoon (Jun-Sep)";
+  if (month >= 10 && month <= 11) return "post-monsoon (Oct-Nov)";
+  return "winter (Dec-Feb)";
+}
+
+function isCropBurningSeason(month: number): boolean {
+  // NW India crop residue burning peaks: Oct-Nov (paddy) and Apr-May (wheat)
+  return month === 10 || month === 11 || month === 4 || month === 5;
+}
+
+function isNWIndia(lat: number, lon: number): boolean {
+  return lat >= 28 && lat <= 33.5 && lon >= 73 && lon <= 77.5;
+}
+
+function isCentralMiningBelt(lat: number, lon: number): boolean {
+  // Jharkhand/Odisha/Chhattisgarh/east MP/West Bengal mining areas (approx)
+  return lat >= 18 && lat <= 25.5 && lon >= 80 && lon <= 87.5;
+}
+
+function isNEIndia(lat: number, lon: number): boolean {
+  return lat >= 22 && lat <= 29.5 && lon >= 89 && lon <= 97.5;
+}
+
+function confidenceFromScore(score: number): "high" | "medium" | "low" {
+  if (score >= 72) return "high";
+  if (score >= 45) return "medium";
+  return "low";
+}
+
+export function classifyDetection(
+  d: FireDetection,
+  persistenceDays: number
+): Classification {
+  const month = Number(d.acq_date.slice(5, 7));
+  const season = getSeason(month);
+  const reasons: string[] = [];
+  let key: Classification["key"] = "unknown";
+  let score = 35;
+
+  const frp = d.frp || 0;
+  const bright = d.brightness || 0;
+  const isNight = d.daynight === "N";
+  const isDay = d.daynight === "D";
+  const cropSeason = isCropBurningSeason(month);
+  const nw = isNWIndia(d.latitude, d.longitude);
+  const miningBelt = isCentralMiningBelt(d.latitude, d.longitude);
+  const ne = isNEIndia(d.latitude, d.longitude);
+
+  // FIRMS type: 0 presumed vegetation fire, 1 active volcano, 2 other static land source, 3 offshore
+  const firmsType = Number(d.type);
+
+  if (firmsType === 1) {
+    key = "volcanic";
+    score = 96;
+    reasons.push("FIRMS source type marks this detection as volcanic activity.");
+    reasons.push(`Satellite: ${d.instrument} ${d.satellite}, confidence ${d.confidence}.`);
+  } else if (firmsType === 3) {
+    key = "offshore";
+    score = 92;
+    reasons.push("FIRMS source type marks this detection as an offshore source.");
+    reasons.push(`Detected at ${d.latitude.toFixed(4)}, ${d.longitude.toFixed(4)}.`);
+  } else if (firmsType === 2) {
+    // Static land source (industrial, gas flare, mine, landfill, etc.)
+    if (persistenceDays >= 3 && frp >= 5) {
+      key = "gas_flare";
+      score = 78;
+      reasons.push("FIRMS source type is 'other static land source' (type 2), which often includes industrial heat and flares.");
+      reasons.push(`This location was detected on ${persistenceDays} different days in the selected window, which indicates a repeating fixed source.`);
+      if (isNight) {
+        reasons.push("Detected at night, which strengthens the case for a persistent industrial heat source rather than open field burning.");
+        score += 5;
+      }
+      if (frp >= 20) {
+        reasons.push(`High fire radiative power (${frp.toFixed(1)} MW) is consistent with a strong industrial or flare source.`);
+        score += 4;
+      } else {
+        reasons.push(`Fire radiative power is ${frp.toFixed(1)} MW.`);
+      }
+    } else if (miningBelt) {
+      key = "mining_heat";
+      score = 64;
+      reasons.push("FIRMS source type is 'other static land source' (type 2).");
+      reasons.push("Location falls in a known mining belt (central/eastern India), which raises the chance of mining related heat.");
+      if (persistenceDays >= 2) {
+        reasons.push(`Detected on ${persistenceDays} different days at the same location.`);
+        score += 6;
+      }
+      reasons.push(`FRP ${frp.toFixed(1)} MW, brightness ${bright.toFixed(1)} K.`);
+    } else if (persistenceDays >= 2) {
+      key = "industrial_persistent";
+      score = 70;
+      reasons.push("FIRMS source type is 'other static land source' (type 2).");
+      reasons.push(`Detected on ${persistenceDays} different days at the same location, which suggests a fixed source.`);
+      reasons.push(`FRP ${frp.toFixed(1)} MW, ${isNight ? "night" : "day"} detection.`);
+      if (isNight) score += 4;
+    } else {
+      key = "industrial_persistent";
+      score = 56;
+      reasons.push("FIRMS source type is 'other static land source' (type 2).");
+      reasons.push("This suggests a fixed land heat source (industrial, flare, mine, or waste site) rather than a moving vegetation fire.");
+      reasons.push(`FRP ${frp.toFixed(1)} MW, ${isNight ? "night" : "day"} detection.`);
+      if (frp >= 15) {
+        reasons.push("Higher FRP increases confidence in an active industrial/waste heat source.");
+        score += 5;
+      }
+      reasons.push("More days of observation would strengthen persistence evidence.");
+    }
+  } else {
+    // type 0 or unknown: presumed vegetation fire
+    const vegBase = firmsType === 0;
+    if (vegBase) {
+      reasons.push("FIRMS source type is 'presumed vegetation fire' (type 0).");
+      score = 52;
+    } else {
+      reasons.push("FIRMS source type is not specified; using heat pattern and location context.");
+      score = 38;
+    }
+
+    if (cropSeason && (nw || (latIsPunjabHaryanaAdjacent(d.latitude, d.longitude) && isDay))) {
+      key = "crop_burning";
+      score = 74;
+      reasons.push(`Detection falls in ${season}, which matches the crop residue burning window in north west India.`);
+      if (nw) {
+        reasons.push("Location is in the Punjab/Haryana/NCR influence region where seasonal crop burning is common.");
+        score += 6;
+      }
+      if (isDay) {
+        reasons.push("Daytime detection is common for field burning.");
+        score += 2;
+      }
+      if (persistenceDays <= 2) {
+        reasons.push("Short lived at this exact spot, which fits field burning better than a fixed industrial source.");
+        score += 2;
+      } else {
+        reasons.push(`Detected on ${persistenceDays} days at this spot; could also indicate repeated burning nearby.`);
+      }
+      reasons.push(`FRP ${frp.toFixed(1)} MW, brightness ${bright.toFixed(1)} K.`);
+    } else if (cropSeason && isDay && frp < 50) {
+      key = "crop_burning";
+      score = 60;
+      reasons.push(`Detection falls in ${season}, a common crop burning period in India.`);
+      reasons.push("Daytime detection with moderate FRP can be consistent with open field residue burning.");
+      if (persistenceDays <= 2) {
+        reasons.push("Short lived at this exact spot, which fits a field fire pattern.");
+        score += 3;
+      }
+      reasons.push(`FRP ${frp.toFixed(1)} MW, brightness ${bright.toFixed(1)} K.`);
+    } else if (ne && frp < 40) {
+      key = "vegetation_fire";
+      score = 58;
+      reasons.push("Location is in the north east/hilly region where forest and vegetation fires are common in dry periods.");
+      reasons.push(`FRP ${frp.toFixed(1)} MW, ${isNight ? "night" : "day"} detection.`);
+      if (persistenceDays >= 2) {
+        reasons.push(`Detected on ${persistenceDays} days near this location, suggesting a continuing fire.`);
+        score += 4;
+      }
+    } else if (frp >= 80) {
+      key = "vegetation_fire";
+      score = 62;
+      reasons.push(`Very high FRP (${frp.toFixed(1)} MW) indicates an intense active fire.`);
+      reasons.push("Without nearby industrial context, this is more consistent with an active vegetation/wildfire event.");
+      if (persistenceDays >= 2) {
+        reasons.push(`Detected on ${persistenceDays} days near this location.`);
+        score += 4;
+      }
+    } else {
+      key = "vegetation_fire";
+      score = vegBase ? 55 : 42;
+      reasons.push(`Heat signature recorded (FRP ${frp.toFixed(1)} MW, brightness ${bright.toFixed(1)} K).`);
+      if (persistenceDays >= 3) {
+        reasons.push(`Detected on ${persistenceDays} days at the same location. Repetition may indicate a persistent source; check nearby context.`);
+        score -= 3;
+      } else {
+        reasons.push("Short lived detection pattern.");
+      }
+      reasons.push("Land context from OpenStreetMap can improve this classification.");
+    }
+  }
+
+  // Clamp and build
+  score = Math.max(25, Math.min(98, Math.round(score)));
+  const meta = CATEGORY_META[key];
+  const landContextHint = landContextHintFor(key);
+
+  return {
+    key,
+    label: meta.label,
+    shortLabel: meta.shortLabel,
+    confidence: confidenceFromScore(score),
+    score,
+    reasons,
+    persistenceDays,
+    season,
+    landContextHint,
+  };
+}
+
+function latIsPunjabHaryanaAdjacent(lat: number, lon: number): boolean {
+  return lat >= 27 && lat <= 33.5 && lon >= 73 && lon <= 78.5;
+}
+
+function landContextHintFor(key: Classification["key"]): string {
+  switch (key) {
+    case "crop_burning":
+      return "Check for farmland/cropland nearby.";
+    case "vegetation_fire":
+      return "Check for forest, scrub, or grassland nearby.";
+    case "industrial_persistent":
+      return "Check for factories, industrial areas, or power plants nearby.";
+    case "gas_flare":
+      return "Check for refineries, oil/gas facilities, or industrial plants nearby.";
+    case "mining_heat":
+      return "Check for mines, quarries, or coal fields nearby.";
+    case "waste_burning":
+      return "Check for landfills, waste sites, or urban edges nearby.";
+    case "volcanic":
+      return "Volcanic source reported by FIRMS.";
+    case "offshore":
+      return "Offshore source reported by FIRMS.";
+    default:
+      return "Use map context to verify the source.";
+  }
+}
+
+
+export function computePersistenceMap(detections: FireDetection[]): Map<string, number> {
+  const byCell = new Map<string, Set<string>>();
+  for (const d of detections) {
+    const key = gridKey(d.latitude, d.longitude, 2); // ~1km grid
+    if (!byCell.has(key)) byCell.set(key, new Set());
+    byCell.get(key)!.add(d.acq_date);
+  }
+  const out = new Map<string, number>();
+  byCell.forEach((dates, key) => {
+    out.set(key, dates.size);
+  });
+  return out;
+}
+
+export function enrichDetections(detections: FireDetection[]): EnrichedDetection[] {
+  const persistence = computePersistenceMap(detections);
+  return detections.map((d) => {
+    const pKey = gridKey(d.latitude, d.longitude, 2);
+    const persistenceDays = persistence.get(pKey) || 1;
+    return {
+      ...d,
+      classification: classifyDetection(d, persistenceDays),
+    };
+  });
+}
+
+export function summarizeByCategory(detections: EnrichedDetection[]) {
+  const counts: Record<string, number> = {};
+  for (const d of detections) {
+    counts[d.classification.key] = (counts[d.classification.key] || 0) + 1;
+  }
+  return counts;
+}
+
+export function topPersistent(detections: EnrichedDetection[], limit = 12): EnrichedDetection[] {
+  const seen = new Set<string>();
+  const sorted = [...detections].sort((a, b) => {
+    if (b.classification.persistenceDays !== a.classification.persistenceDays) {
+      return b.classification.persistenceDays - a.classification.persistenceDays;
+    }
+    return b.frp - a.frp;
+  });
+  const out: EnrichedDetection[] = [];
+  for (const d of sorted) {
+    const key = gridKey(d.latitude, d.longitude, 2);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(d);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
