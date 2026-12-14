@@ -6,7 +6,8 @@ export const maxDuration = 60;
 
 export async function GET(req: NextRequest) {
   try {
-    const mode = req.nextUrl.searchParams.get("mode") === "archive" ? "archive" : "live";
+    const modeParam = req.nextUrl.searchParams.get("mode");
+    const mode = modeParam === "archive" ? "archive" : modeParam === "live7d" ? "live7d" : "live";
     const data = await getFireData(mode);
     return NextResponse.json(data, {
       headers: {

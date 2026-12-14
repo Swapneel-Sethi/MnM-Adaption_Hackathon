@@ -30,6 +30,29 @@ export const FIRMS_24H_SOURCES = [
   },
 ];
 
+export const FIRMS_7D_SOURCES = [
+  {
+    name: "VIIRS_NOAA20_NRT_7D",
+    label: "NASA FIRMS VIIRS NOAA-20 (near real time, 7 days)",
+    url: "https://firms.modaps.eosdis.nasa.gov/data/active_fire/noaa-20-viirs-c2/csv/J1_VIIRS_C2_Global_7d.csv",
+  },
+  {
+    name: "VIIRS_SNPP_NRT_7D",
+    label: "NASA FIRMS VIIRS Suomi NPP (near real time, 7 days)",
+    url: "https://firms.modaps.eosdis.nasa.gov/data/active_fire/suomi-npp-viirs-c2/csv/SUOMI_VIIRS_C2_Global_7d.csv",
+  },
+  {
+    name: "VIIRS_NOAA21_NRT_7D",
+    label: "NASA FIRMS VIIRS NOAA-21 (near real time, 7 days)",
+    url: "https://firms.modaps.eosdis.nasa.gov/data/active_fire/noaa-21-viirs-c2/csv/J2_VIIRS_C2_Global_7d.csv",
+  },
+  {
+    name: "MODIS_NRT_7D",
+    label: "NASA FIRMS MODIS (near real time, 7 days)",
+    url: "https://firms.modaps.eosdis.nasa.gov/data/active_fire/modis-c6.1/csv/MODIS_C6_1_Global_7d.csv",
+  },
+];
+
 export const BUNDLED_SNAPSHOT = {
   path: "/data/viirs-snpp_2023_India_10000.csv",
   label: "NASA FIRMS VIIRS Suomi NPP archive (India, January 2023 sample, 10,000 real records)",

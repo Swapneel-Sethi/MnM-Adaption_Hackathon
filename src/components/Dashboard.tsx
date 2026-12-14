@@ -70,7 +70,7 @@ function confidenceLabel(c: string): string {
   return String(c);
 }
 
-type DataMode = "live" | "archive";
+type DataMode = "live" | "live7d" | "archive";
 
 export default function Dashboard() {
   const [data, setData] = useState<FiresApiResponse | null>(null);
@@ -245,6 +245,23 @@ export default function Dashboard() {
                 }}
               >
                 Live 24h
+              </button>
+              <button
+                onClick={() => { setMode("live7d"); setContext(null); }}
+                style={{
+                  background: mode === "live7d" ? "#EFEFEF" : "transparent",
+                  color: mode === "live7d" ? "#1E1F2B" : "#AAAAAA",
+                  border: "none",
+                  borderLeft: "1px solid #636363",
+                  padding: "8px 14px",
+                  fontSize: 11,
+                  fontFamily: '"Alliance No 2", sans-serif',
+                  letterSpacing: "0.1em",
+                  textTransform: "uppercase",
+                  cursor: "pointer",
+                }}
+              >
+                Live 7d
               </button>
               <button
                 onClick={() => { setMode("archive"); setContext(null); }}

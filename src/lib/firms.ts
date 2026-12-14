@@ -1,4 +1,4 @@
-import { BUNDLED_SNAPSHOT, FIRMS_24H_SOURCES } from "./constants";
+import { BUNDLED_SNAPSHOT, FIRMS_24H_SOURCES, FIRMS_7D_SOURCES } from "./constants";
 import { enrichDetections } from "./classify";
 import type { FireDetection, FiresApiResponse } from "./types";
 import { inIndia } from "./geo";
@@ -222,12 +222,14 @@ function buildResponse(
   };
 }
 
-export async function getFireData(mode: "live" | "archive" = "live"): Promise<FiresApiResponse> {
-  // Try live FIRMS 24h sources in order
-  if (mode === "live") {
-    for (const src of FIRMS_24H_SOURCES) {
+export async function getFireData(mode: "live" | "live7d" | "archive" = "live"): Promise<FiresApiResponse> {
+  // Try live FIRMS sources in order
+  if (mode === "live" || mode === "live7d") {
+    const sources = mode === "live7d" ? FIRMS_7D_SOURCES : FIRMS_24H_SOURCES;
+    const windowLabel = mode === "live7d" ? "Last 7 days (near real time)" : "Last 24 hours (near real time)";
+    for (const src of sources) {
       try {
-        const csv = await fetchTextWithTimeout(src.url, 15000);
+        const csv = await fetchTextWithTimeout(src.url, mode === "live7d" ? 20000 : 15000);
         const detections = parseFirmsCsv(csv, src.name);
         if (detections.length >= 5) {
           // Classify full set first (for persistence), then pick a diverse subset for the UI.
@@ -237,8 +239,8 @@ export async function getFireData(mode: "live" | "archive" = "live"): Promise<Fi
             sourceLabel: src.label,
             isLive: true,
             isFallback: false,
-            window: "Last 24 hours (near real time)",
-            note: `Showing real FIRMS detections in the India region from the ${src.label} feed (filtered to the India region bounding box).`,
+            window: windowLabel,
+            note: `Showing real FIRMS detections in the India region from the ${src.label} feed (filtered to the India region bounding box). Repeating detections across days are used as persistence evidence.`,
           });
         }
       } catch {
