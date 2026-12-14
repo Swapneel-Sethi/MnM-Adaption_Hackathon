@@ -123,7 +123,7 @@ async function fetchTextWithTimeout(url: string, timeoutMs = 12000): Promise<str
   }
 }
 
-export async function loadBundledSnapshot(): Promise<FireDetection[]> {
+export async function loadBundledSnapshot(baseUrl?: string): Promise<FireDetection[]> {
   // Read from filesystem on server
   const fs = await import("fs/promises");
   const path = await import("path");
@@ -141,6 +141,26 @@ export async function loadBundledSnapshot(): Promise<FireDetection[]> {
       lastErr = e;
     }
   }
+
+  // Fallback: fetch the static public copy (works on Vercel even if file tracing misses the CSV)
+  if (!csv) {
+    const urls: string[] = [];
+    if (baseUrl) urls.push(`${baseUrl.replace(/\/$/, "")}/data/viirs-snpp_2023_India_10000.csv`);
+    if (process.env.VERCEL_PROJECT_PRODUCTION_URL) urls.push(`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}/data/viirs-snpp_2023_India_10000.csv`);
+    if (process.env.VERCEL_URL) urls.push(`https://${process.env.VERCEL_URL}/data/viirs-snpp_2023_India_10000.csv`);
+    for (const url of urls) {
+      try {
+        const txt = await fetchTextWithTimeout(url, 12000);
+        if (txt && txt.includes("latitude")) {
+          csv = txt;
+          break;
+        }
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+  }
+
   if (!csv) {
     throw lastErr instanceof Error ? lastErr : new Error("Bundled snapshot not found");
   }
@@ -222,7 +242,7 @@ function buildResponse(
   };
 }
 
-export async function getFireData(mode: "live" | "live7d" | "archive" = "live"): Promise<FiresApiResponse> {
+export async function getFireData(mode: "live" | "live7d" | "archive" = "live", baseUrl?: string): Promise<FiresApiResponse> {
   // Try live FIRMS sources in order
   if (mode === "live" || mode === "live7d") {
     const sources = mode === "live7d" ? FIRMS_7D_SOURCES : FIRMS_24H_SOURCES;
@@ -250,7 +270,7 @@ export async function getFireData(mode: "live" | "live7d" | "archive" = "live"):
   }
 
   // Bundled real snapshot (explicit archive mode, or live fallback)
-  const snapshot = await loadBundledSnapshot();
+  const snapshot = await loadBundledSnapshot(baseUrl);
   const enrichedAll = enrichDetections(snapshot);
   return buildResponse(enrichedAll, {
     source: BUNDLED_SNAPSHOT.name,

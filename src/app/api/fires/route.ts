@@ -8,7 +8,8 @@ export async function GET(req: NextRequest) {
   try {
     const modeParam = req.nextUrl.searchParams.get("mode");
     const mode = modeParam === "archive" ? "archive" : modeParam === "live7d" ? "live7d" : "live";
-    const data = await getFireData(mode);
+    const baseUrl = `${req.nextUrl.protocol}//${req.nextUrl.host}`;
+    const data = await getFireData(mode, baseUrl);
     return NextResponse.json(data, {
       headers: {
         "Cache-Control": "s-maxage=60, stale-while-revalidate=300",
