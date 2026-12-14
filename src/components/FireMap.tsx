@@ -43,6 +43,28 @@ function FlyToSelected({ selected }: { selected: EnrichedDetection | null }) {
   return null;
 }
 
+function SizeFixer() {
+  const map = useMap();
+  useEffect(() => {
+    const fix = () => map.invalidateSize();
+    fix();
+    // Run a few times to catch layout settling
+    const t1 = setTimeout(fix, 0);
+    const t2 = setTimeout(fix, 200);
+    const t3 = setTimeout(fix, 600);
+    const t4 = setTimeout(fix, 1500);
+    window.addEventListener("resize", fix);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+      clearTimeout(t3);
+      clearTimeout(t4);
+      window.removeEventListener("resize", fix);
+    };
+  }, [map]);
+  return null;
+}
+
 export default function FireMap({ detections, selectedId, onSelect }: Props) {
   const selected = useMemo(
     () => detections.find((d) => d.id === selectedId) || null,
@@ -58,7 +80,7 @@ export default function FireMap({ detections, selectedId, onSelect }: Props) {
         center={[22.5, 79.0]}
         zoom={5}
         scrollWheelZoom={true}
-        style={{ width: "100%", height: "100%", minHeight: 620 }}
+        style={{ width: "100%", height: "620px" }}
         preferCanvas={true}
       >
         <TileLayer
@@ -66,6 +88,7 @@ export default function FireMap({ detections, selectedId, onSelect }: Props) {
           url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
           className="map-tiles-dark"
         />
+        <SizeFixer />
         <FitBounds detections={visible} />
         <FlyToSelected selected={selected} />
         {visible.map((d) => {

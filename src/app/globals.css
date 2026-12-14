@@ -310,10 +310,11 @@ input, select {
 /* Map */
 .map-wrap {
   width: 100%;
-  height: 100%;
+  height: 620px;
   min-height: 620px;
   background: #111315;
   border: 1px solid var(--border);
+  overflow: hidden;
 }
 
 .leaflet-container {
