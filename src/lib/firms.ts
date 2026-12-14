@@ -256,7 +256,7 @@ export async function getFireData(mode: "live" | "live7d" | "archive" = "live"):
     source: BUNDLED_SNAPSHOT.name,
     sourceLabel: BUNDLED_SNAPSHOT.label,
     isLive: false,
-    isFallback: mode === "live",
+    isFallback: mode === "live" || mode === "live7d",
     window: "January 2023 (real archived sample)",
     note:
       mode === "live"

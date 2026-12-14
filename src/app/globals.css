@@ -411,7 +411,7 @@ input, select {
   * { transition: none !important; animation: none !important; }
 }
 
-/* Dark mode filter for OSM tiles (keeps markers/overlays untouched) */
+/* Light basemap kept natural for readable English labels. Slightly muted to sit with the dark UI. */
 .leaflet-tile-pane {
-  filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%) saturate(0.8);
+  filter: saturate(0.55) brightness(0.92) contrast(1.02);
 }

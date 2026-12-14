@@ -76,7 +76,7 @@ export default function Dashboard() {
   const [data, setData] = useState<FiresApiResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [mode, setMode] = useState<DataMode>("live");
+  const [mode, setMode] = useState<DataMode>("archive");
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [context, setContext] = useState<ContextApiResponse | null>(null);
@@ -167,6 +167,8 @@ export default function Dashboard() {
     return { byCat, highConfidence, persistent, industrial };
   }, [filtered]);
 
+  const allCounts = useMemo(() => summarizeByCategory(detections), [detections]);
+
   const watchlist = useMemo(() => topPersistent(filtered, 10), [filtered]);
 
   const onSelect = (d: EnrichedDetection) => {
@@ -233,7 +235,7 @@ export default function Dashboard() {
             )}
             <div style={{ display: "flex", gap: 0, border: "1px solid #636363" }}>
               <button
-                onClick={() => { setMode("live"); setContext(null); }}
+                onClick={() => { setMode("live"); setContext(null); setFilters(DEFAULT_FILTERS); }}
                 style={{
                   background: mode === "live" ? "#EFEFEF" : "transparent",
                   color: mode === "live" ? "#1E1F2B" : "#AAAAAA",
@@ -249,7 +251,7 @@ export default function Dashboard() {
                 Live 24h
               </button>
               <button
-                onClick={() => { setMode("live7d"); setContext(null); }}
+                onClick={() => { setMode("live7d"); setContext(null); setFilters(DEFAULT_FILTERS); }}
                 style={{
                   background: mode === "live7d" ? "#EFEFEF" : "transparent",
                   color: mode === "live7d" ? "#1E1F2B" : "#AAAAAA",
@@ -266,7 +268,7 @@ export default function Dashboard() {
                 Live 7d
               </button>
               <button
-                onClick={() => { setMode("archive"); setContext(null); }}
+                onClick={() => { setMode("archive"); setContext(null); setFilters(DEFAULT_FILTERS); }}
                 style={{
                   background: mode === "archive" ? "#EFEFEF" : "transparent",
                   color: mode === "archive" ? "#1E1F2B" : "#AAAAAA",
@@ -280,7 +282,7 @@ export default function Dashboard() {
                   cursor: "pointer",
                 }}
               >
-                Real archive
+                Archive (all types)
               </button>
             </div>
           </div>
@@ -337,54 +339,73 @@ export default function Dashboard() {
             </div>
           </div>
 
-          {/* Filters */}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 20, marginBottom: 30 }} className="filters-grid">
-            <div>
-              <label className="t-label" style={{ color: "#AAAAAA", display: "block", marginBottom: 10 }}>SOURCE TYPE</label>
-              <select className="filter-select" value={filters.category} onChange={(e) => setFilters({ ...filters, category: e.target.value as Filters["category"] })}>
-                <option value="all">All types</option>
-                {CATEGORY_ORDER.map((k) => (
-                  <option key={k} value={k}>{CATEGORY_META[k].shortLabel}</option>
-                ))}
-              </select>
+          {/* Category legend / filter */}
+          <div style={{ marginBottom: 24 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 16, alignItems: "flex-end", flexWrap: "wrap", marginBottom: 14 }}>
+              <p className="t-label" style={{ color: "#AAAAAA", margin: 0 }}>SOURCE TYPES IN THIS DATA (CLICK TO FILTER)</p>
+              <button
+                onClick={() => setFilters(DEFAULT_FILTERS)}
+                className="btn-text"
+                style={{ padding: 0, fontSize: 12, color: filters.category === "all" && filters.daynight === "all" && filters.confidence === "all" && filters.minFrp === 0 && !filters.search ? "#767676" : "#EFEFEF" }}
+              >
+                Show all
+              </button>
             </div>
-            <div>
-              <label className="t-label" style={{ color: "#AAAAAA", display: "block", marginBottom: 10 }}>DAY / NIGHT</label>
-              <select className="filter-select" value={filters.daynight} onChange={(e) => setFilters({ ...filters, daynight: e.target.value as Filters["daynight"] })}>
-                <option value="all">All</option>
-                <option value="D">Day</option>
-                <option value="N">Night</option>
-              </select>
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              <button
+                onClick={() => setFilters({ ...filters, category: "all" })}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 10,
+                  padding: "10px 14px",
+                  border: filters.category === "all" ? "1px solid #EFEFEF" : "1px solid #3A3A3A",
+                  background: filters.category === "all" ? "rgba(239,239,239,0.08)" : "transparent",
+                  color: "#EFEFEF",
+                  fontSize: 12,
+                  fontFamily: '"Alliance No 2", sans-serif',
+                  letterSpacing: "0.04em",
+                  cursor: "pointer",
+                }}
+              >
+                <span style={{ width: 8, height: 8, borderRadius: 999, background: "#EFEFEF", display: "inline-block" }} />
+                All
+                <span style={{ color: "#AAAAAA" }}>{detections.length}</span>
+              </button>
+              {CATEGORY_ORDER.filter((k) => (allCounts[k] || 0) > 0).map((k) => {
+                const active = filters.category === k;
+                const count = allCounts[k] || 0;
+                return (
+                  <button
+                    key={k}
+                    onClick={() => setFilters({ ...filters, category: active ? "all" : k })}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 10,
+                      padding: "10px 14px",
+                      border: active ? `1px solid ${CATEGORY_META[k].color}` : "1px solid #3A3A3A",
+                      background: active ? "rgba(239,239,239,0.08)" : "transparent",
+                      color: "#EFEFEF",
+                      fontSize: 12,
+                      fontFamily: '"Alliance No 2", sans-serif',
+                      letterSpacing: "0.02em",
+                      cursor: "pointer",
+                    }}
+                    title={CATEGORY_META[k].description}
+                  >
+                    <span style={{ width: 8, height: 8, borderRadius: 999, background: CATEGORY_META[k].color, display: "inline-block" }} />
+                    {CATEGORY_META[k].shortLabel}
+                    <span style={{ color: "#AAAAAA" }}>{count}</span>
+                  </button>
+                );
+              })}
             </div>
-            <div>
-              <label className="t-label" style={{ color: "#AAAAAA", display: "block", marginBottom: 10 }}>CONFIDENCE</label>
-              <select className="filter-select" value={filters.confidence} onChange={(e) => setFilters({ ...filters, confidence: e.target.value as Filters["confidence"] })}>
-                <option value="all">All</option>
-                <option value="high">High</option>
-                <option value="medium">Medium</option>
-                <option value="low">Low</option>
-              </select>
-            </div>
-            <div>
-              <label className="t-label" style={{ color: "#AAAAAA", display: "block", marginBottom: 10 }}>MIN FRP (MW)</label>
-              <select className="filter-select" value={String(filters.minFrp)} onChange={(e) => setFilters({ ...filters, minFrp: Number(e.target.value) })}>
-                <option value="0">Any</option>
-                <option value="5">5+</option>
-                <option value="10">10+</option>
-                <option value="25">25+</option>
-                <option value="50">50+</option>
-              </select>
-            </div>
-            <div>
-              <label className="t-label" style={{ color: "#AAAAAA", display: "block", marginBottom: 10 }}>SEARCH (LAT/LON/TYPE)</label>
-              <input
-                className="filter-select"
-                style={{ cursor: "text" }}
-                placeholder="e.g. 28.6, 77.2 or crop"
-                value={filters.search}
-                onChange={(e) => setFilters({ ...filters, search: e.target.value })}
-              />
-            </div>
+            <p className="t-body" style={{ color: "#767676", marginTop: 12, fontSize: 13 }}>
+              {filters.category === "all"
+                ? "Showing all detected source types on the map."
+                : `Filtering to ${CATEGORY_META[filters.category].shortLabel}. Click it again to show all.`}
+            </p>
           </div>
 
           {/* Map + Evidence */}
@@ -401,14 +422,9 @@ export default function Dashboard() {
               ) : (
                 <FireMap detections={filtered} selectedId={selected?.id || null} onSelect={onSelect} />
               )}
-              <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 16 }}>
-                {CATEGORY_ORDER.filter((k) => (stats.byCat[k] || 0) > 0).slice(0, 6).map((k) => (
-                  <span key={k} className="tag">
-                    <span className="tag-dot" style={{ background: CATEGORY_META[k].color }} />
-                    {CATEGORY_META[k].shortLabel} ({stats.byCat[k]})
-                  </span>
-                ))}
-              </div>
+              <p className="t-body" style={{ color: "#767676", marginTop: 14, fontSize: 13 }}>
+                Showing {filtered.length} real detections on the map. Click a point for evidence.
+              </p>
             </div>
 
             {/* Evidence panel */}

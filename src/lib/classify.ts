@@ -59,6 +59,21 @@ function isHimalayanFoothills(lat: number, lon: number): boolean {
   return lat >= 29 && lat <= 35 && lon >= 74 && lon <= 81;
 }
 
+function isOffshoreIndia(lat: number, lon: number): boolean {
+  // Conservative offshore boxes around India (Arabian Sea / Bay of Bengal / Indian Ocean).
+  // Excludes Sri Lanka and mainland to avoid mislabeling land as offshore.
+  const clearlyArabian = lat >= 5 && lat <= 23 && lon >= 60 && lon <= 68.2;
+  const clearlyBay = lat >= 5 && lat <= 20 && lon >= 89.8 && lon <= 95;
+  const deepSouth = lat >= 5 && lat < 7.5 && lon >= 68 && lon <= 90 && !(lat >= 5.8 && lat <= 7.5 && lon >= 79.4 && lon <= 82.1);
+  const mumbaiHighOffshore = lat >= 18 && lat <= 20.5 && lon >= 70 && lon <= 72.0;
+  return clearlyArabian || clearlyBay || deepSouth || mumbaiHighOffshore;
+}
+
+function isGujaratOilBelt(lat: number, lon: number): boolean {
+  // Gujarat / Rajasthan western belt (onshore oil/gas/industrial activity common)
+  return lat >= 20 && lat <= 28.5 && lon >= 69 && lon <= 73.8;
+}
+
 export function classifyDetection(
   d: FireDetection,
   persistenceDays: number
@@ -173,7 +188,24 @@ export function classifyDetection(
       score = evidence; // will be refined below
     }
 
-    if (cropSeason && (nw || isPunjabHaryanaAdjacent(d.latitude, d.longitude))) {
+    // Coordinate-based special cases (useful when NRT feed omits FIRMS type)
+    const offshore = isOffshoreIndia(d.latitude, d.longitude);
+    const barrenIsland = d.latitude >= 12.1 && d.latitude <= 12.4 && d.longitude >= 93.7 && d.longitude <= 94.0;
+
+    if (barrenIsland) {
+      key = "volcanic";
+      score = 82;
+      reasons.push("Location is near Barren Island (Andaman), India's only known active volcano (coordinate based check).");
+      reasons.push(`Heat signature recorded (FRP ${frp.toFixed(1)} MW, brightness ${bright.toFixed(1)} K).`);
+      if (typeMissing) reasons.push("FIRMS source type is missing in this feed; volcanic label is based on location and thermal signal.");
+    } else if (offshore) {
+      key = "offshore";
+      score = 78;
+      reasons.push("Location is in an offshore area (Arabian Sea / Bay of Bengal / offshore India zone, coordinate based check).");
+      reasons.push(`Heat signature recorded (FRP ${frp.toFixed(1)} MW, brightness ${bright.toFixed(1)} K).`);
+      reasons.push("Offshore thermal anomalies can be gas flares, platform activity, or sensor artifacts; verify on map/satellite view.");
+      if (typeMissing) reasons.push("FIRMS source type is missing in this feed; offshore label is based on coordinates.");
+    } else if (cropSeason && (nw || isPunjabHaryanaAdjacent(d.latitude, d.longitude))) {
       key = "crop_burning";
       score = (vegBase ? 72 : 62) + (firmsConf === "high" ? 6 : firmsConf === "nominal" ? 3 : 0) + (persistenceDays >= 2 ? 2 : 0);
       reasons.push(`Detection falls in ${season}, which matches the crop residue burning window in north west India.`);
@@ -205,16 +237,27 @@ export function classifyDetection(
         score += 2;
       }
       reasons.push(`FRP ${frp.toFixed(1)} MW, brightness ${bright.toFixed(1)} K, FIRMS confidence ${d.confidence || "unknown"}.`);
-    } else if (miningBelt && persistenceDays >= 3 && frp >= 3) {
-      key = "industrial_persistent";
-      score = (typeMissing ? 62 : 58) + (firmsConf === "high" ? 4 : 0) + (isNight ? 4 : 0);
-      reasons.push("Location is in a central/eastern India industrial and mining belt.");
-      reasons.push(`Detected on ${persistenceDays} different days at the same location, which suggests a fixed industrial or mining heat source.`);
+    } else if (typeMissing && miningBelt && persistenceDays >= 3 && frp >= 3) {
+      key = "mining_heat";
+      score = 62 + (firmsConf === "high" ? 4 : 0) + (isNight ? 4 : 0);
+      reasons.push("Location is in a central/eastern India mining/industrial belt (real coordinate based check).");
+      reasons.push(`Detected on ${persistenceDays} different days at the same location, which suggests a fixed source such as mining, kiln, or industrial heat.`);
       reasons.push(`FRP ${frp.toFixed(1)} MW, ${isNight ? "night" : "day"} detection, FIRMS confidence ${d.confidence || "unknown"}.`);
       if (isNight) {
-        reasons.push("Night detection strengthens the case for a persistent industrial source.");
+        reasons.push("Night detection strengthens the case for a persistent heat source.");
       }
-    } else if (persistenceDays >= 5 && frp >= 5) {
+      reasons.push("FIRMS source type is not in this feed; verify on satellite/map view before confirming mining activity.");
+      score -= 2;
+    } else if (typeMissing && persistenceDays >= 4 && frp >= 5 && isNight && isGujaratOilBelt(d.latitude, d.longitude)) {
+      key = "gas_flare";
+      score = 66 + (firmsConf === "high" ? 4 : 0) + Math.min(6, persistenceDays);
+      reasons.push("Location is in a western India belt where oil/gas/industrial activity is common (real coordinate based check).");
+      reasons.push(`Detected on ${persistenceDays} different days at the same location, which suggests a fixed repeating source.`);
+      reasons.push(`Night detection with FRP ${frp.toFixed(1)} MW is consistent with a possible gas flare or persistent industrial heat source.`);
+      reasons.push(`FIRMS confidence: ${d.confidence || "unknown"}.`);
+      reasons.push("FIRMS source type is not in this feed; verify with satellite/map context before confirming a flare.");
+      score -= 3;
+    } else if (typeMissing && persistenceDays >= 5 && frp >= 5) {
       key = "industrial_persistent";
       score = (typeMissing ? 64 : 60) + (firmsConf === "high" ? 4 : 0) + (isNight ? 4 : 0);
       reasons.push(`Detected on ${persistenceDays} different days at the same location, which suggests a fixed heat source.`);
