@@ -1048,16 +1048,16 @@ export default function Dashboard() {
               <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 18 }}>METHOD</p>
               <h2 className="t-section-display" style={{ margin: 0 }}>Simple rules. Real evidence.</h2>
               <p className="t-body-large" style={{ color: "#AAAAAA", marginTop: 28, maxWidth: 520 }}>
-                AgniTrace does not guess blindly. It combines satellite signals with map context and shows the reason for every label.
+                AgniTrace does not guess blindly. It uses transparent rules on satellite signals and shows the reason for every label. Map context is shown for human verification.
               </p>
             </div>
             <div style={{ display: "grid", gap: 0 }}>
               {[
                 ["01", "Collect", "Load real thermal anomaly detections from NASA FIRMS (satellite, time, coordinates, FRP, brightness, confidence)."],
                 ["02", "Group", "Check whether the same location appears again on other days. Repetition suggests a fixed source like a plant, flare, or mine."],
-                ["03", "Context", "Fetch nearby real world features from OpenStreetMap (industrial area, farm, mine, forest, landfill, power plant)."],
-                ["04", "Classify", "Apply transparent rules using FIRMS type, persistence, FRP, day/night, season, and map context to assign a likely source."],
-                ["05", "Explain", "Show the evidence and a confidence score. If evidence is weak, mark it as needs review instead of overclaiming."],
+                ["03", "Classify", "Apply transparent rules using FIRMS source type (when available), persistence, FRP, brightness, day/night, season, and location to assign a likely source."],
+                ["04", "Verify", "For a selected point, fetch nearby OpenStreetMap features (industrial area, farm, mine, forest, power plant) and show satellite links for human verification."],
+                ["05", "Explain", "Show the evidence and an evidence score. If evidence is weak, mark it as needs review instead of overclaiming."],
               ].map(([num, title, desc]) => (
                 <div key={num} style={{ display: "grid", gridTemplateColumns: "60px 160px 1fr", gap: 20, padding: "22px 0", borderBottom: "1px solid #3A3B45" }} className="method-row">
                   <span className="t-label" style={{ color: "#767676" }}>{num}</span>
