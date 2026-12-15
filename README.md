@@ -2,7 +2,7 @@
 
 AgniTrace is a thermal source intelligence console for India. It reads real satellite thermal detections from NASA FIRMS and classifies each heat source with evidence.
 
-Built for the Adaptics Open Innovation Hackathon (Makers Need More / MnM), based on SIH 2026 Problem Statement SIH26162 (National Technical Research Organisation): AI based detection and classification of industrial fires and persistent thermal sources using NASA FIRMS, OSM and satellite data.
+Built for the Adaptics Open Innovation Hackathon (Makers Need More / MnM), inspired by SIH 2026 Problem Statement SIH26162 (National Technical Research Organisation): “AI based detection and classification of industrial fires and persistent thermal sources using NASA FIRMS, OSM and satellite data.” The current AgniTrace implementation is a deterministic rule-based evidence engine (not an ML/AI model): it uses transparent FIRMS-signal rules, persistence checks, and on-demand map context for human verification.
 
 ## What it does
 

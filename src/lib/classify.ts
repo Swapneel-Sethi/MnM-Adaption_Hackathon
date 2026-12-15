@@ -291,7 +291,7 @@ export function classifyDetection(
       if (persistenceDays >= 2) {
         reasons.push(`Detected on ${persistenceDays} days near this location.`);
       }
-    } else if (persistenceDays >= 2 && frp >= 3) {
+    } else if (persistenceDays >= 2 && (frp >= 3 || typeMissing)) {
       // Repeating source in a short window
       key = typeMissing ? "unknown" : "vegetation_fire";
       score = (typeMissing ? 44 : 54) + (firmsConf === "high" ? 4 : firmsConf === "nominal" ? 2 : 0) + Math.min(6, persistenceDays);
@@ -309,45 +309,39 @@ export function classifyDetection(
       score = 42 + (firmsConf === "high" ? 6 : firmsConf === "nominal" ? 3 : 0) + (frp >= 30 ? 4 : 0);
       reasons.push(`Night detection with moderate/high FRP (${frp.toFixed(1)} MW) can indicate an active fire or an industrial heat source.`);
       reasons.push(`Brightness ${bright.toFixed(1)} K, FIRMS confidence ${d.confidence || "unknown"}.`);
-      reasons.push("Map context is needed to separate vegetation fire from an industrial or other persistent heat source.");
+      reasons.push("Use nearby map context and satellite view to help separate vegetation fire from an industrial or other persistent heat source.");
     } else {
-      // Generic fallback (common for NRT missing type)
+      // Generic fallback
       if (typeMissing) {
-        // When evidence is very weak and type is missing, be explicit that it needs review.
-        if (evidence <= 38 && persistenceDays <= 1 && firmsConf !== "high") {
-          key = "unknown";
-          score = evidence;
-          reasons.push(`Heat signature recorded (FRP ${frp.toFixed(1)} MW, brightness ${bright.toFixed(1)} K).`);
-          reasons.push(`FIRMS confidence: ${d.confidence || "unknown"}, ${isNight ? "night" : "day"} detection, ${season}.`);
-          reasons.push("Signal is weak and the feed does not include a FIRMS source type, so the source cannot be classified reliably.");
-          reasons.push("Check map context and satellite view before acting.");
+        // Missing FIRMS type: require stronger vegetation-specific evidence before
+        // labeling as vegetation fire; otherwise mark as needs review.
+        key = "unknown";
+        score = Math.max(evidence, 40);
+        reasons.push(`Heat signature recorded (FRP ${frp.toFixed(1)} MW, brightness ${bright.toFixed(1)} K).`);
+        reasons.push(`FIRMS confidence: ${d.confidence || "unknown"}, ${isNight ? "night" : "day"} detection, ${season}.`);
+
+        if (persistenceDays >= 2) {
+          reasons.push(`Detected on ${persistenceDays} days near this location, which suggests a repeating source, but the source type is still unclear.`);
         } else {
-          key = "vegetation_fire";
-          score = evidence; // dynamic score from real signals
-          reasons.push(`Heat signature recorded (FRP ${frp.toFixed(1)} MW, brightness ${bright.toFixed(1)} K).`);
-          reasons.push(`FIRMS confidence: ${d.confidence || "unknown"}, ${isNight ? "night" : "day"} detection, ${season}.`);
-
-          if (nw || isPunjabHaryanaAdjacent(d.latitude, d.longitude) || isIndoGangeticPlain(d.latitude, d.longitude)) {
-            reasons.push("Location is in or near the Indo-Gangetic plain, where agricultural and biomass burning is common in some seasons.");
-          } else if (miningBelt) {
-            reasons.push("Location is in a central/eastern India belt with mining and industrial activity; local context should be checked.");
-          } else if (isWesternIndia(d.latitude, d.longitude)) {
-            reasons.push("Location is in western India; source could be vegetation, agricultural, or local industrial activity.");
-          } else if (isHimalayanFoothills(d.latitude, d.longitude)) {
-            reasons.push("Location is near Himalayan foothills where forest or scrub fires can occur.");
-          } else if (ne) {
-            reasons.push("Location is in the north east/hilly region where vegetation and forest fires are common.");
-          } else {
-            reasons.push("Location context is limited from the satellite record alone.");
-          }
-
-          if (persistenceDays <= 1) {
-            reasons.push("Short lived detection (1 day in this window).");
-          } else {
-            reasons.push(`Detected on ${persistenceDays} days in this window.`);
-          }
-          reasons.push("Source type is not confirmed by the feed; verify with map context and satellite view before acting.");
+          reasons.push("Short lived detection (1 day in this window).");
         }
+
+        if (nw || isPunjabHaryanaAdjacent(d.latitude, d.longitude) || isIndoGangeticPlain(d.latitude, d.longitude)) {
+          reasons.push("Location is in or near the Indo-Gangetic plain; agricultural burning, vegetation fire, or local industrial heat are possible.");
+        } else if (miningBelt) {
+          reasons.push("Location is in a central/eastern India belt with mining and industrial activity; local context should be checked.");
+        } else if (isWesternIndia(d.latitude, d.longitude)) {
+          reasons.push("Location is in western India; source could be vegetation, agricultural, or local industrial activity.");
+        } else if (isHimalayanFoothills(d.latitude, d.longitude)) {
+          reasons.push("Location is near Himalayan foothills where forest/scrub fires or other local heat sources are possible.");
+        } else if (ne) {
+          reasons.push("Location is in the north east/hilly region where vegetation and forest fires are common, but the source type is not confirmed.");
+        } else {
+          reasons.push("The thermal signal is real, but the source type is uncertain from the satellite signal alone.");
+        }
+
+        reasons.push("FIRMS source type is missing, so this is marked for review instead of guessing a vegetation fire.");
+        reasons.push("Nearby OpenStreetMap context can help a human verify this classification.");
       } else {
         key = "vegetation_fire";
         score = 55 + (firmsConf === "high" ? 6 : firmsConf === "nominal" ? 2 : 0) + (frp >= 10 ? 3 : 0);
@@ -359,7 +353,7 @@ export function classifyDetection(
         } else {
           reasons.push("Short lived detection pattern.");
         }
-        reasons.push("Nearby place context from OpenStreetMap can improve this classification.");
+        reasons.push("Nearby OpenStreetMap context can help a human verify this classification.");
       }
     }
   }

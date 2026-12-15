@@ -235,16 +235,19 @@ export async function getFireData(mode: "live" | "live7d" | "archive" = "live", 
   if (cached && Date.now() - cached.at < SERVER_CACHE_TTL_MS) {
     return buildResponse(cached.detections, { ...cached.opts, offset, limit });
   }
-  // Try live FIRMS sources in order
+  // Try live FIRMS sources in order: NOAA-20 primary -> SNPP fallback -> archive.
+  // Only two live sources (no fusion) to keep total wait well under Vercel's 60s limit.
   if (mode === "live" || mode === "live7d") {
-    const sources = mode === "live7d" ? FIRMS_7D_SOURCES : FIRMS_24H_SOURCES;
+    const allSources = mode === "live7d" ? FIRMS_7D_SOURCES : FIRMS_24H_SOURCES;
+    const sources = allSources.filter((s) => /NOAA20|SNPP/i.test(s.name)).slice(0, 2);
     const windowLabel = mode === "live7d" ? "Last 7 days (near real time)" : "Last 24 hours (near real time)";
+    const perSourceTimeoutMs = mode === "live7d" ? 15000 : 10000;
     for (const src of sources) {
       try {
-        const csv = await fetchTextWithTimeout(src.url, mode === "live7d" ? 20000 : 15000);
+        const csv = await fetchTextWithTimeout(src.url, perSourceTimeoutMs);
         const detections = parseFirmsCsv(csv, src.name);
         if (detections.length >= 5) {
-          // Classify full set first (for persistence), then pick a diverse subset for the UI.
+          // Classify full set (for persistence) then page for the UI.
           const enrichedAll = enrichDetections(detections);
           const opts = {
             source: src.name,

@@ -1105,7 +1105,7 @@ export default function Dashboard() {
               <div style={{ borderTop: "1px solid #636363", paddingTop: 20 }}>
                 <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 10 }}>PROBLEM CONTEXT</p>
                 <p className="t-body" style={{ color: "#EFEFEF", marginTop: 0, marginBottom: 8 }}>
-                  Built for the Adaptics Open Innovation Hackathon (Makers Need More / MnM), based on SIH 2026 Problem Statement SIH26162 (National Technical Research Organisation): AI based detection and classification of industrial fires and persistent thermal sources using NASA FIRMS, OSM and satellite data.
+                  Built for the Adaptics Open Innovation Hackathon (Makers Need More / MnM), inspired by SIH 2026 Problem Statement SIH26162 (National Technical Research Organisation) on detection and classification of industrial fires and persistent thermal sources using NASA FIRMS, OSM, and satellite data. AgniTrace uses a deterministic rule-based evidence engine (not an ML/AI model).
                 </p>
               </div>
             </div>
