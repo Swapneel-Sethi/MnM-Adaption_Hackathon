@@ -248,31 +248,24 @@ export function classifyDetection(
       reasons.push(`FRP ${frp.toFixed(1)} MW, brightness ${bright.toFixed(1)} K, FIRMS confidence ${d.confidence || "unknown"}.`);
     } else if (typeMissing && miningBelt && persistenceDays >= 3 && frp >= 3) {
       key = "mining_heat";
-      score = 62 + (firmsConf === "high" ? 4 : 0) + (isNight ? 4 : 0);
+      score = 56 + (firmsConf === "high" ? 4 : 0) + (isNight ? 3 : 0) + Math.min(3, persistenceDays - 2);
       reasons.push("Location is in a central/eastern India mining/industrial belt (real coordinate based check).");
       reasons.push(`Detected on ${persistenceDays} different days at the same location, which suggests a fixed source such as mining, kiln, or industrial heat.`);
       reasons.push(`FRP ${frp.toFixed(1)} MW, ${isNight ? "night" : "day"} detection, FIRMS confidence ${d.confidence || "unknown"}.`);
       if (isNight) {
         reasons.push("Night detection strengthens the case for a persistent heat source.");
       }
-      reasons.push("FIRMS source type is not in this feed; verify on satellite/map view before confirming mining activity.");
-      score -= 2;
+      reasons.push("FIRMS source type is not in this feed; this is a possible mining/industrial heat source and should be verified on map/satellite view before confirming.");
+      reasons.push("Nearby OpenStreetMap context can help a human verify this classification.");
     } else if (typeMissing && persistenceDays >= 5 && frp >= 5 && isNight && isGujaratOilBelt(d.latitude, d.longitude)) {
       key = "gas_flare";
-      score = 64 + (firmsConf === "high" ? 4 : 0) + Math.min(4, persistenceDays);
+      score = 58 + (firmsConf === "high" ? 3 : 0) + Math.min(3, persistenceDays - 4);
       reasons.push("Location is in a western India belt where oil/gas/industrial activity is common (real coordinate based check).");
       reasons.push(`Detected on ${persistenceDays} different days at the same location, which suggests a fixed repeating source.`);
       reasons.push(`Night detection with FRP ${frp.toFixed(1)} MW is consistent with a possible gas flare or persistent industrial heat source.`);
       reasons.push(`FIRMS confidence: ${d.confidence || "unknown"}.`);
       reasons.push("FIRMS source type is not in this feed; verify with satellite/map context before confirming a flare.");
-      score -= 3;
-    } else if (typeMissing && persistenceDays >= 4 && frp >= 5) {
-      key = "industrial_persistent";
-      score = (typeMissing ? 64 : 60) + (firmsConf === "high" ? 4 : 0) + (isNight ? 4 : 0);
-      reasons.push(`Detected on ${persistenceDays} different days at the same location, which suggests a fixed heat source.`);
-      reasons.push("Repeated detections at one spot across several days are more consistent with industrial, flare, mining, or waste site activity than a one time field fire.");
-      reasons.push(`FRP ${frp.toFixed(1)} MW, ${isNight ? "night" : "day"} detection, FIRMS confidence ${d.confidence || "unknown"}.`);
-      if (isNight) reasons.push("Night detection strengthens the case for a persistent industrial source.");
+      reasons.push("Nearby OpenStreetMap context can help a human verify this classification.");
     } else if (ne && frp < 60) {
       key = "vegetation_fire";
       score = (vegBase ? 58 : 48) + (firmsConf === "high" ? 6 : firmsConf === "nominal" ? 3 : 0) + (persistenceDays >= 2 ? 4 : 0);
@@ -421,13 +414,18 @@ export function classifyDetection(
 
   // Clamp and build
   score = Math.max(25, Math.min(98, Math.round(score)));
+  const typeMissing = firmsType !== 0 && firmsType !== 1 && firmsType !== 2 && firmsType !== 3;
+  // Missing-type records should not look fully certain; cap confidence.
+  if (typeMissing && key !== "volcanic" && key !== "offshore") {
+    score = Math.min(score, 68);
+  }
   const meta = CATEGORY_META[key];
   const landContextHint = landContextHintFor(key);
   const conf = confidenceFromScore(score);
 
-  // Soften label when evidence is weak
+  // Soften label when evidence is weak or source type is missing.
   let label = meta.label;
-  if (conf === "low" && key !== "unknown" && key !== "volcanic" && key !== "offshore") {
+  if ((conf === "low" || typeMissing) && key !== "unknown" && key !== "volcanic" && key !== "offshore") {
     label = label.replace(/^Likely /, "Possible ");
   }
   if (conf === "low" && key === "unknown") {
