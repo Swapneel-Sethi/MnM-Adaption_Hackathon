@@ -76,17 +76,49 @@ export default function Dashboard() {
     else setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/data/firms_india_enriched.json?_=${Date.now()}`, { cache: "no-store" });
+      // Prefer live FIRMS (last 7 days). Fall back to full real archive if live feed is unavailable.
+      let res = await fetch(`/api/fires?mode=live7d&_=${Date.now()}`, { cache: "no-store" });
+      if (!res.ok) {
+        res = await fetch(`/data/firms_india_enriched.json?_=${Date.now()}`, { cache: "no-store" });
+      }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = (await res.json()) as FiresApiResponse;
+      // If live feed came back but is basically empty, use the full archive instead.
+      if (!json.detections || json.detections.length < 5) {
+        const res2 = await fetch(`/data/firms_india_enriched.json?_=${Date.now()}`, { cache: "no-store" });
+        if (res2.ok) {
+          const json2 = (await res2.json()) as FiresApiResponse;
+          setData(json2);
+          if (json2.detections.length > 0) {
+            setSelectedId((prev) => prev && json2.detections.some((d) => d.id === prev) ? prev : json2.detections[0].id);
+          } else {
+            setSelectedId(null);
+          }
+          return;
+        }
+      }
       setData(json);
       if (json.detections.length > 0) {
         setSelectedId((prev) => prev && json.detections.some((d) => d.id === prev) ? prev : json.detections[0].id);
       } else {
         setSelectedId(null);
       }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load data");
+    } catch {
+      // Last resort: static archive
+      try {
+        const res2 = await fetch(`/data/firms_india_enriched.json?_=${Date.now()}`, { cache: "no-store" });
+        if (!res2.ok) throw new Error(`HTTP ${res2.status}`);
+        const json2 = (await res2.json()) as FiresApiResponse;
+        setData(json2);
+        if (json2.detections.length > 0) {
+          setSelectedId((prev) => prev && json2.detections.some((d) => d.id === prev) ? prev : json2.detections[0].id);
+        } else {
+          setSelectedId(null);
+        }
+        setError(null);
+      } catch (e2) {
+        setError(e2 instanceof Error ? e2.message : "Failed to load data");
+      }
     } finally {
       setLoading(false);
       setRefreshing(false);
