@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import {
   MapContainer,
   TileLayer,
@@ -22,24 +22,66 @@ function FitBounds({ detections }: { detections: EnrichedDetection[] }) {
   const map = useMap();
   useEffect(() => {
     if (!detections.length) return;
-    const bounds = detections.map((d) => [d.latitude, d.longitude] as [number, number]);
-    if (bounds.length === 1) {
-      map.setView(bounds[0], 8);
+    const lats = detections.map((d) => d.latitude);
+    const lons = detections.map((d) => d.longitude);
+    const minLat = Math.min(...lats);
+    const maxLat = Math.max(...lats);
+    const minLon = Math.min(...lons);
+    const maxLon = Math.max(...lons);
+    const span = Math.max(maxLat - minLat, maxLon - minLon);
+    // Tight clusters (same facility/area) need more zoom so points don't look like one dot.
+    const maxZoom = span < 0.05 ? 14 : span < 0.2 ? 12 : span < 1 ? 10 : span < 5 ? 8 : 6;
+
+    if (detections.length === 1 || span < 0.0005) {
+      map.setView([detections[0].latitude, detections[0].longitude], Math.max(10, maxZoom));
       return;
     }
-    map.fitBounds(bounds, { padding: [30, 30], maxZoom: 7 });
+    map.fitBounds(
+      [
+        [minLat, minLon],
+        [maxLat, maxLon],
+      ],
+      { padding: [30, 30], maxZoom }
+    );
   }, [detections, map]);
   return null;
 }
 
-function FlyToSelected({ selected }: { selected: EnrichedDetection | null }) {
+function FlyToSelected({
+  selected,
+  detections,
+}: {
+  selected: EnrichedDetection | null;
+  detections: EnrichedDetection[];
+}) {
   const map = useMap();
+  const lastDetectionsRef = useRef<EnrichedDetection[] | null>(null);
+  const lastIdRef = useRef<string | null>(null);
+
   useEffect(() => {
-    if (!selected) return;
-    map.flyTo([selected.latitude, selected.longitude], Math.max(map.getZoom(), 8), {
-      duration: 0.8,
-    });
-  }, [selected, map]);
+    const detectionsChanged = lastDetectionsRef.current !== detections;
+    lastDetectionsRef.current = detections;
+
+    if (!selected) {
+      lastIdRef.current = null;
+      return;
+    }
+
+    const idChanged = lastIdRef.current !== selected.id;
+    lastIdRef.current = selected.id;
+
+    // If detections changed (filter/data refresh), let FitBounds handle the view.
+    // Only fly/pan when the user explicitly selects a different point.
+    if (detectionsChanged) return;
+    if (!idChanged) return;
+
+    const currentZoom = map.getZoom();
+    if (currentZoom < 7) {
+      map.flyTo([selected.latitude, selected.longitude], 9, { duration: 0.6 });
+    } else {
+      map.panTo([selected.latitude, selected.longitude], { animate: true, duration: 0.4 });
+    }
+  }, [selected?.id, selected, detections, map]);
   return null;
 }
 
@@ -89,11 +131,12 @@ export default function FireMap({ detections, selectedId, onSelect }: Props) {
         />
         <SizeFixer />
         <FitBounds detections={visible} />
-        <FlyToSelected selected={selected} />
+        <FlyToSelected selected={selected} detections={visible} />
         {visible.map((d) => {
           const meta = CATEGORY_META[d.classification.key];
           const isSelected = d.id === selectedId;
-          const radius = isSelected ? 8 : Math.max(4, Math.min(9, 3 + d.frp / 15));
+          const base = visible.length <= 50 ? 5 : 4;
+          const radius = isSelected ? 9 : Math.max(base, Math.min(10, base - 1 + d.frp / 15));
           return (
             <CircleMarker
               key={d.id}
