@@ -252,7 +252,7 @@ export async function getFireData(mode: "live" | "live7d" | "archive" = "live", 
             isLive: true,
             isFallback: false,
             window: windowLabel,
-            note: `Showing real FIRMS detections in the India region from the ${src.label} feed (filtered to the India region bounding box). Repeating detections across days are used as persistence evidence.`,
+            note: `Showing real FIRMS detections in the India region from the ${src.label} feed (filtered to the India boundary). Repeating detections across days are used as persistence evidence.`,
           };
           _serverCache[cacheKey] = { at: Date.now(), detections: enrichedAll, opts };
           return buildResponse(enrichedAll, { ...opts, offset, limit });

@@ -1,11 +1,8 @@
 import type { ClassificationKey } from "./types";
 
-export const INDIA_BBOX = {
-  minLat: 6.0,
-  maxLat: 38.5,
-  minLon: 68.0,
-  maxLon: 98.0,
-};
+// India point filtering uses a real simplified public boundary (Natural Earth
+// via datasets/geo-countries, Public Domain) with point-in-polygon logic in
+// src/lib/geo.ts. No rectangular bounding-box filter is used.
 
 export const FIRMS_24H_SOURCES = [
   {
