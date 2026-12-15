@@ -76,30 +76,61 @@ export default function Dashboard() {
     else setLoading(true);
     setError(null);
     try {
-      // Prefer live FIRMS (last 7 days). Fall back to full real archive if live feed is unavailable.
-      let res = await fetch(`/api/fires?mode=live7d&_=${Date.now()}`, { cache: "no-store" });
-      if (!res.ok) {
-        res = await fetch(`/data/firms_india_enriched.json?_=${Date.now()}`, { cache: "no-store" });
-      }
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const json = (await res.json()) as FiresApiResponse;
-      // If live feed came back but is basically empty, use the full archive instead.
-      if (!json.detections || json.detections.length < 5) {
-        const res2 = await fetch(`/data/firms_india_enriched.json?_=${Date.now()}`, { cache: "no-store" });
-        if (res2.ok) {
-          const json2 = (await res2.json()) as FiresApiResponse;
-          setData(json2);
-          if (json2.detections.length > 0) {
-            setSelectedId((prev) => prev && json2.detections.some((d) => d.id === prev) ? prev : json2.detections[0].id);
-          } else {
-            setSelectedId(null);
-          }
-          return;
+      // Prefer live FIRMS (last 7 days). Fetch ALL pages so no detection is left behind.
+      const all: EnrichedDetection[] = [];
+      let offset = 0;
+      const limit = 1000;
+      let baseMeta: FiresApiResponse["meta"] | null = null;
+      let usedLive = true;
+
+      while (true) {
+        const res = await fetch(`/api/fires?mode=live7d&offset=${offset}&limit=${limit}&_=${Date.now()}`, { cache: "no-store" });
+        if (!res.ok) {
+          usedLive = false;
+          break;
         }
+        const json = (await res.json()) as FiresApiResponse;
+        if (!baseMeta) baseMeta = json.meta;
+        if (json.detections && json.detections.length > 0) {
+          all.push(...json.detections);
+          // Show progress as pages load
+          const mergedSoFar: FiresApiResponse = {
+            detections: [...all],
+            meta: { ...(baseMeta as FiresApiResponse["meta"]), count: all.length, total: json.meta.total ?? all.length, hasMore: json.meta.hasMore === true },
+          };
+          setData(mergedSoFar);
+          if (all.length === json.detections.length) {
+            setSelectedId((prev) => prev && all.some((d) => d.id === prev) ? prev : all[0].id);
+          }
+        }
+        offset = (json.meta.offset ?? offset) + (json.meta.count ?? json.detections.length);
+        const hasMore = json.meta.hasMore === true;
+        if (!hasMore) break;
+        // Safety cap to avoid infinite loop
+        if (offset > 50000) break;
       }
-      setData(json);
-      if (json.detections.length > 0) {
-        setSelectedId((prev) => prev && json.detections.some((d) => d.id === prev) ? prev : json.detections[0].id);
+
+      if (usedLive && baseMeta && all.length >= 5) {
+        const merged: FiresApiResponse = {
+          detections: all,
+          meta: { ...baseMeta, count: all.length, total: all.length, hasMore: false },
+        };
+        setData(merged);
+        if (merged.detections.length > 0) {
+          setSelectedId((prev) => prev && merged.detections.some((d) => d.id === prev) ? prev : merged.detections[0].id);
+        } else {
+          setSelectedId(null);
+        }
+        return;
+      }
+
+      // Fallback: full real archive (static JSON, all 10,000)
+      const res2 = await fetch(`/data/firms_india_enriched.json?_=${Date.now()}`, { cache: "no-store" });
+      if (!res2.ok) throw new Error(`HTTP ${res2.status}`);
+      const json2 = (await res2.json()) as FiresApiResponse;
+      setData(json2);
+      if (json2.detections.length > 0) {
+        setSelectedId((prev) => prev && json2.detections.some((d) => d.id === prev) ? prev : json2.detections[0].id);
       } else {
         setSelectedId(null);
       }

@@ -167,57 +167,6 @@ export async function loadBundledSnapshot(baseUrl?: string): Promise<FireDetecti
   return parseFirmsCsv(csv, BUNDLED_SNAPSHOT.name);
 }
 
-function selectDiverse(detections: ReturnType<typeof enrichDetections>, limit: number) {
-  // Keep real records but prefer a diverse, useful mix for the dashboard.
-  const byKey = new Map<string, typeof detections>();
-  for (const d of detections) {
-    const k = d.classification.key;
-    if (!byKey.has(k)) byKey.set(k, []);
-    byKey.get(k)!.push(d);
-  }
-  // Sort each group by persistence desc then FRP desc
-  byKey.forEach((arr, k) => {
-    arr.sort((a, b) => (b.classification.persistenceDays - a.classification.persistenceDays) || (b.frp - a.frp));
-    byKey.set(k, arr);
-  });
-
-  const picked: typeof detections = [];
-  const used = new Set<string>();
-  const keys = Array.from(byKey.keys());
-  const cursors = new Map<string, number>();
-  for (const k of keys) cursors.set(k, 0);
-
-  let added = true;
-  while (picked.length < limit && added) {
-    added = false;
-    for (const k of keys) {
-      const arr = byKey.get(k) || [];
-      let i = cursors.get(k) || 0;
-      while (i < arr.length && used.has(arr[i].id)) i++;
-      if (i >= arr.length) {
-        cursors.set(k, i);
-        continue;
-      }
-      const item = arr[i];
-      cursors.set(k, i + 1);
-      if (used.has(item.id)) continue;
-      used.add(item.id);
-      picked.push(item);
-      added = true;
-      if (picked.length >= limit) break;
-    }
-  }
-
-  // Final sort by date desc then frp desc for display
-  picked.sort((a, b) => {
-    const da = `${a.acq_date} ${a.acq_time}`;
-    const db = `${b.acq_date} ${b.acq_time}`;
-    if (db !== da) return db.localeCompare(da);
-    return b.frp - a.frp;
-  });
-  return picked;
-}
-
 function slim(d: ReturnType<typeof enrichDetections>[number]): EnrichedDetection {
   // Drop fields not used by the UI to keep payload small.
   const rest: Record<string, unknown> = { ...d };
@@ -237,13 +186,26 @@ function slim(d: ReturnType<typeof enrichDetections>[number]): EnrichedDetection
 
 function buildResponse(
   detections: ReturnType<typeof enrichDetections>,
-  opts: { source: string; sourceLabel: string; isLive: boolean; isFallback: boolean; window: string; note: string }
+  opts: { source: string; sourceLabel: string; isLive: boolean; isFallback: boolean; window: string; note: string; offset?: number; limit?: number }
 ): FiresApiResponse {
-  const limited = selectDiverse(detections, 1000).map(slim);
+  // Sort by date desc then frp desc for stable paging
+  const sorted = [...detections].sort((a, b) => {
+    const da = `${a.acq_date} ${a.acq_time}`;
+    const db = `${b.acq_date} ${b.acq_time}`;
+    if (db !== da) return db.localeCompare(da);
+    return b.frp - a.frp;
+  });
+  const total = sorted.length;
+  const offset = Math.max(0, opts.offset ?? 0);
+  const limit = Math.max(1, Math.min(opts.limit ?? total, 5000));
+  const page = sorted.slice(offset, offset + limit).map(slim);
   return {
-    detections: limited,
+    detections: page,
     meta: {
-      count: limited.length,
+      count: page.length,
+      total,
+      offset,
+      hasMore: offset + page.length < total,
       source: opts.source,
       sourceLabel: opts.sourceLabel,
       fetchedAt: new Date().toISOString(),
@@ -259,7 +221,20 @@ function buildResponse(
   };
 }
 
-export async function getFireData(mode: "live" | "live7d" | "archive" = "live", baseUrl?: string): Promise<FiresApiResponse> {
+type ServerCache = {
+  at: number;
+  detections: EnrichedDetection[];
+  opts: { source: string; sourceLabel: string; isLive: boolean; isFallback: boolean; window: string; note: string };
+};
+const _serverCache: Record<string, ServerCache> = {};
+const SERVER_CACHE_TTL_MS = 60_000;
+
+export async function getFireData(mode: "live" | "live7d" | "archive" = "live", baseUrl?: string, offset = 0, limit = 5000): Promise<FiresApiResponse> {
+  const cacheKey = `${mode}`;
+  const cached = _serverCache[cacheKey];
+  if (cached && Date.now() - cached.at < SERVER_CACHE_TTL_MS) {
+    return buildResponse(cached.detections, { ...cached.opts, offset, limit });
+  }
   // Try live FIRMS sources in order
   if (mode === "live" || mode === "live7d") {
     const sources = mode === "live7d" ? FIRMS_7D_SOURCES : FIRMS_24H_SOURCES;
@@ -271,14 +246,16 @@ export async function getFireData(mode: "live" | "live7d" | "archive" = "live", 
         if (detections.length >= 5) {
           // Classify full set first (for persistence), then pick a diverse subset for the UI.
           const enrichedAll = enrichDetections(detections);
-          return buildResponse(enrichedAll, {
+          const opts = {
             source: src.name,
             sourceLabel: src.label,
             isLive: true,
             isFallback: false,
             window: windowLabel,
             note: `Showing real FIRMS detections in the India region from the ${src.label} feed (filtered to the India region bounding box). Repeating detections across days are used as persistence evidence.`,
-          });
+          };
+          _serverCache[cacheKey] = { at: Date.now(), detections: enrichedAll, opts };
+          return buildResponse(enrichedAll, { ...opts, offset, limit });
         }
       } catch {
         // try next source
@@ -289,15 +266,17 @@ export async function getFireData(mode: "live" | "live7d" | "archive" = "live", 
   // Bundled real snapshot (explicit archive mode, or live fallback)
   const snapshot = await loadBundledSnapshot(baseUrl);
   const enrichedAll = enrichDetections(snapshot);
-  return buildResponse(enrichedAll, {
+  const opts = {
     source: BUNDLED_SNAPSHOT.name,
     sourceLabel: BUNDLED_SNAPSHOT.label,
     isLive: false,
     isFallback: mode === "live" || mode === "live7d",
     window: "January 2023 (real archived sample)",
     note:
-      mode === "live"
+      (mode === "live" || mode === "live7d")
         ? `Live FIRMS feed was not reachable at this moment, so this view is showing a bundled real FIRMS archive sample: ${BUNDLED_SNAPSHOT.label}. No synthetic data.`
         : `Showing a bundled real FIRMS archive sample: ${BUNDLED_SNAPSHOT.label}. No synthetic data.`,
-  });
+  };
+  _serverCache[cacheKey] = { at: Date.now(), detections: enrichedAll, opts };
+  return buildResponse(enrichedAll, { ...opts, offset, limit });
 }

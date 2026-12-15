@@ -9,7 +9,10 @@ export async function GET(req: NextRequest) {
     const modeParam = req.nextUrl.searchParams.get("mode");
     const mode = modeParam === "archive" ? "archive" : modeParam === "live7d" ? "live7d" : "live";
     const baseUrl = `${req.nextUrl.protocol}//${req.nextUrl.host}`;
-    const data = await getFireData(mode, baseUrl);
+    const offset = Math.max(0, parseInt(req.nextUrl.searchParams.get("offset") || "0", 10) || 0);
+    const limitRaw = parseInt(req.nextUrl.searchParams.get("limit") || "1000", 10) || 1000;
+    const limit = Math.max(1, Math.min(limitRaw, 1000));
+    const data = await getFireData(mode, baseUrl, offset, limit);
     return NextResponse.json(data, {
       headers: {
         "Cache-Control": "s-maxage=60, stale-while-revalidate=300",

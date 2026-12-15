@@ -57,6 +57,9 @@ export type FiresApiResponse = {
   detections: EnrichedDetection[];
   meta: {
     count: number;
+    total?: number;
+    offset?: number;
+    hasMore?: boolean;
     source: string;
     sourceLabel: string;
     fetchedAt: string;
