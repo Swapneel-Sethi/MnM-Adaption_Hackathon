@@ -5,6 +5,36 @@ import type { ContextApiResponse, NearbyFeature } from "@/lib/types";
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
+type CacheEntry = { at: number; payload: ContextApiResponse };
+const contextCache = new Map<string, CacheEntry>();
+const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const CACHE_MAX = 500;
+
+function cacheKey(lat: number, lon: number): string {
+  return `${lat.toFixed(3)},${lon.toFixed(3)}`;
+}
+
+function getCached(lat: number, lon: number): ContextApiResponse | null {
+  const k = cacheKey(lat, lon);
+  const entry = contextCache.get(k);
+  if (!entry) return null;
+  if (Date.now() - entry.at > CACHE_TTL_MS) {
+    contextCache.delete(k);
+    return null;
+  }
+  return entry.payload;
+}
+
+function setCached(lat: number, lon: number, payload: ContextApiResponse) {
+  const k = cacheKey(lat, lon);
+  contextCache.set(k, { at: Date.now(), payload });
+  if (contextCache.size > CACHE_MAX) {
+    // drop oldest entry
+    const first = contextCache.keys().next().value;
+    if (first) contextCache.delete(first);
+  }
+}
+
 function clamp(n: number, min: number, max: number) {
   return Math.max(min, Math.min(max, n));
 }
@@ -55,6 +85,12 @@ export async function GET(req: NextRequest) {
 
   const latClamped = clamp(lat, -90, 90);
   const lonClamped = clamp(lon, -180, 180);
+
+  const cached = getCached(latClamped, lonClamped);
+  if (cached) {
+    return NextResponse.json(cached, { headers: { "Cache-Control": "s-maxage=600, stale-while-revalidate=3600" } });
+  }
+
   const radius = 3000; // meters
 
   const overpassQuery = `
@@ -79,6 +115,7 @@ out center tags 20;
   const nearbyFeatures: NearbyFeature[] = [];
   let landContext = "No nearby context found from OpenStreetMap within 3 km.";
   let placeName: string | undefined = undefined;
+  let overpassOk = false;
 
   try {
     const overpassData = await fetchJsonWithTimeout(
@@ -131,8 +168,10 @@ out center tags 20;
       const catSummary = cats.slice(0, 3).join(", ");
       landContext = `Nearest notable feature: ${top.name} (${top.category}, ${top.distanceKm.toFixed(2)} km away). Nearby context includes: ${catSummary}.`;
     }
+    overpassOk = true;
   } catch {
     // OSM context is best-effort
+    landContext = "Nearby map context is temporarily unavailable. Use the satellite links to verify this location.";
   }
 
   // Reverse geocode (best effort)
@@ -152,10 +191,17 @@ out center tags 20;
     // ignore
   }
 
-  return NextResponse.json({
+  const payload: ContextApiResponse = {
     ok: true,
     placeName,
     nearbyFeatures,
     landContext,
-  } satisfies ContextApiResponse);
+  };
+
+  // Cache only successful overpass results to avoid locking in transient outages
+  if (overpassOk || placeName) {
+    setCached(latClamped, lonClamped, payload);
+  }
+
+  return NextResponse.json(payload, { headers: { "Cache-Control": "s-maxage=600, stale-while-revalidate=3600" } });
 }
