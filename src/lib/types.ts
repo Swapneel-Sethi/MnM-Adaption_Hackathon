@@ -86,3 +86,52 @@ export type ContextApiResponse = {
   landContext: string;
   error?: string;
 };
+
+export type AiAnalysis = {
+  ok: boolean;
+  provider: "adaption";
+  model?: string;
+  source_type: ClassificationKey;
+  label: string;
+  confidence: ConfidenceLevel;
+  summary: string;
+  reasons: string[];
+  verification_steps: string[];
+  disagrees_with_rule_based: boolean;
+  disagreement_note?: string;
+  error?: string;
+  fallback?: boolean;
+};
+
+export type AnalyzeApiRequest = {
+  detection: {
+    id: string;
+    latitude: number;
+    longitude: number;
+    brightness: number;
+    bright_ti5?: number;
+    scan?: number;
+    track?: number;
+    acq_date: string;
+    acq_time: string;
+    satellite: string;
+    instrument: string;
+    confidence: string;
+    frp: number;
+    daynight: string;
+    type: number;
+    source: string;
+  };
+  classification: Classification;
+  context?: {
+    placeName?: string;
+    landContext?: string;
+    nearbyFeatures?: NearbyFeature[];
+  } | null;
+};
+
+export type AnalyzeApiResponse = {
+  ok: boolean;
+  analysis?: AiAnalysis;
+  error?: string;
+};

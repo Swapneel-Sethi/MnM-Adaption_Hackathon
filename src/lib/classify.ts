@@ -246,16 +246,28 @@ export function classifyDetection(
         score += 2;
       }
       reasons.push(`FRP ${frp.toFixed(1)} MW, brightness ${bright.toFixed(1)} K, FIRMS confidence ${d.confidence || "unknown"}.`);
-    } else if (typeMissing && miningBelt && ((persistenceDays >= 3 && frp >= 2) || (persistenceDays >= 2 && isNight && frp >= 2))) {
+    } else if (typeMissing && miningBelt && ((persistenceDays >= 4 && frp >= 2) || (persistenceDays >= 3 && isNight && frp >= 2) || (persistenceDays >= 3 && frp >= 8) || (persistenceDays >= 2 && isNight && frp >= 5))) {
       key = "mining_heat";
-      score = 56 + (firmsConf === "high" ? 4 : 0) + (isNight ? 3 : 0) + Math.min(3, persistenceDays - 2);
+      score = 56 + (firmsConf === "high" ? 4 : 0) + (isNight ? 3 : 0) + Math.min(3, persistenceDays - 2) + (frp >= 8 ? 2 : 0);
       reasons.push("Location is in a central/eastern India mining/industrial belt (real coordinate based check).");
       reasons.push(`Detected on ${persistenceDays} different days at the same location, which suggests a fixed source such as mining, kiln, or industrial heat.`);
       reasons.push(`FRP ${frp.toFixed(1)} MW, ${isNight ? "night" : "day"} detection, FIRMS confidence ${d.confidence || "unknown"}.`);
       if (isNight) {
         reasons.push("Night detection strengthens the case for a persistent heat source.");
+      } else {
+        reasons.push("Daytime detection can also come from agricultural/vegetation burning; verify map context before confirming a mining/industrial source.");
+        score -= 2;
       }
       reasons.push("FIRMS source type is not in this feed; this is a possible mining/industrial heat source and should be verified on map/satellite view before confirming.");
+      reasons.push("Nearby OpenStreetMap context can help a human verify this classification.");
+    } else if (typeMissing && miningBelt && persistenceDays >= 3 && frp >= 2) {
+      key = "persistent_unclassified";
+      score = 48 + (firmsConf === "high" ? 3 : firmsConf === "nominal" ? 2 : 0) + Math.min(4, persistenceDays - 2);
+      reasons.push("Location is in a central/eastern India belt where mining/industrial activity exists, but this coordinate box also includes farmland and villages (real coordinate based check).");
+      reasons.push(`Detected on ${persistenceDays} different UTC days at the same location, which suggests a repeating/persistent heat source.`);
+      reasons.push(`FRP ${frp.toFixed(1)} MW, ${isNight ? "night" : "day"} detection, FIRMS confidence ${d.confidence || "unknown"}.`);
+      reasons.push("The signal is not strong enough to confirm mining/industrial heat from satellite evidence alone; it could also be repeated agricultural burning or another local source.");
+      reasons.push("FIRMS source type is missing. Verify on map/satellite view and use AI analysis for a context-aware second opinion.");
       reasons.push("Nearby OpenStreetMap context can help a human verify this classification.");
     } else if (typeMissing && persistenceDays >= 3 && frp >= 2 && isNight && isGujaratOilBelt(d.latitude, d.longitude)) {
       key = "gas_flare";

@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import type {
+  AiAnalysis,
+  AnalyzeApiResponse,
   ContextApiResponse,
   EnrichedDetection,
   FiresApiResponse,
@@ -62,13 +64,13 @@ function googleEarthUrl(lat: number, lon: number): string {
   return `https://earth.google.com/web/search/${lat},${lon}`;
 }
 
-function buildEvidenceReport(d: EnrichedDetection, context: ContextApiResponse | null): string {
+function buildEvidenceReport(d: EnrichedDetection, context: ContextApiResponse | null, aiAnalysis?: AiAnalysis | null): string {
   const lines = [
     "AgniTrace Evidence Report",
     "========================",
     `Generated: ${new Date().toISOString()}`,
     "",
-    "Classification",
+    "Classification (rule-based baseline)",
     `  Label: ${d.classification.label}`,
     `  Key: ${d.classification.key}`,
     `  Evidence score: ${d.classification.score}/100 (${d.classification.confidence} evidence)`,
@@ -89,8 +91,30 @@ function buildEvidenceReport(d: EnrichedDetection, context: ContextApiResponse |
     `  Day/Night: ${d.daynight === "D" ? "Day" : d.daynight === "N" ? "Night" : d.daynight}`,
     `  FIRMS confidence: ${confidenceLabel(d.confidence)}`,
     "",
-    "Why this label",
+    "Why this label (rule-based)",
     ...d.classification.reasons.map((r) => `  - ${r}`),
+    "",
+    "Adaption AI analysis",
+    ...(aiAnalysis && aiAnalysis.ok && !aiAnalysis.fallback
+      ? [
+          `  Provider: Adaption AI`,
+          `  Model: ${aiAnalysis.model || "unknown"}`,
+          `  Label: ${aiAnalysis.label}`,
+          `  Source type: ${aiAnalysis.source_type}`,
+          `  Confidence: ${aiAnalysis.confidence}`,
+          `  Summary: ${aiAnalysis.summary}`,
+          ...(aiAnalysis.disagrees_with_rule_based && aiAnalysis.disagreement_note
+            ? [`  Difference from rule-based: ${aiAnalysis.disagreement_note}`]
+            : []),
+          "  AI reasons:",
+          ...aiAnalysis.reasons.map((r) => `  - ${r}`),
+          "  Verification steps:",
+          ...aiAnalysis.verification_steps.map((r) => `  - ${r}`),
+        ]
+      : [
+          `  ${aiAnalysis?.fallback ? "Fallback mode (rule-based result shown)." : "Not run."}`,
+          ...(aiAnalysis?.summary ? [`  Note: ${aiAnalysis.summary}`] : []),
+        ]),
     "",
     "Map context (OpenStreetMap)",
     `  ${context?.landContext || "Not loaded"}`,
@@ -102,7 +126,7 @@ function buildEvidenceReport(d: EnrichedDetection, context: ContextApiResponse |
     `  Satellite view: ${googleSatelliteUrl(d.latitude, d.longitude)}`,
     `  Google Earth: ${googleEarthUrl(d.latitude, d.longitude)}`,
     "",
-    "Note: Classification is evidence based. Verify on map/satellite before action.",
+    "Note: AI and rule-based classifications are evidence-based decision aids. Verify on map/satellite before action.",
   ];
   return lines.join("\n");
 }
@@ -132,6 +156,9 @@ export default function Dashboard() {
   const [priorityLimit, setPriorityLimit] = useState<number>(10);
   const [watchlistInput, setWatchlistInput] = useState<string>("10");
   const [priorityInput, setPriorityInput] = useState<string>("10");
+  const [aiAnalysis, setAiAnalysis] = useState<AiAnalysis | null>(null);
+  const [aiLoading, setAiLoading] = useState(false);
+  const aiReqRef = useRef(0);
 
   const load = async (isRefresh = false) => {
     if (loadInFlight.current) return;
@@ -291,20 +318,101 @@ export default function Dashboard() {
   useEffect(() => {
     if (!selected) {
       setContext(null);
+      setAiAnalysis(null);
+      setAiLoading(false);
       return;
     }
     let cancelled = false;
+    const reqId = ++aiReqRef.current;
     const run = async () => {
       setContextLoading(true);
       setContext(null);
+      setAiAnalysis(null);
+      setAiLoading(true); // AI will run after context loads
+      let ctx: ContextApiResponse | null = null;
       try {
         const res = await fetch(`/api/context?lat=${selected.latitude}&lon=${selected.longitude}`);
-        const json = (await res.json()) as ContextApiResponse;
-        if (!cancelled) setContext(json);
+        ctx = (await res.json()) as ContextApiResponse;
+        if (!cancelled) setContext(ctx);
       } catch {
-        if (!cancelled) setContext({ ok: false, nearbyFeatures: [], landContext: "Could not load map context.", error: "Request failed" });
+        ctx = { ok: false, nearbyFeatures: [], landContext: "Could not load map context.", error: "Request failed" };
+        if (!cancelled) setContext(ctx);
       } finally {
         if (!cancelled) setContextLoading(false);
+      }
+
+      if (cancelled || reqId !== aiReqRef.current) return;
+
+      // Run Adaption AI analysis with the detection + OSM context.
+      try {
+        const res = await fetch("/api/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            detection: {
+              id: selected.id,
+              latitude: selected.latitude,
+              longitude: selected.longitude,
+              brightness: selected.brightness,
+              bright_ti5: selected.bright_ti5,
+              scan: selected.scan,
+              track: selected.track,
+              acq_date: selected.acq_date,
+              acq_time: selected.acq_time,
+              satellite: selected.satellite,
+              instrument: selected.instrument,
+              confidence: selected.confidence,
+              frp: selected.frp,
+              daynight: selected.daynight,
+              type: selected.type,
+              source: selected.source,
+            },
+            classification: selected.classification,
+            context: ctx
+              ? {
+                  placeName: ctx.placeName,
+                  landContext: ctx.landContext,
+                  nearbyFeatures: ctx.nearbyFeatures,
+                }
+              : null,
+          }),
+        });
+        const json = (await res.json()) as AnalyzeApiResponse;
+        if (cancelled || reqId !== aiReqRef.current) return;
+        if (json.ok && json.analysis) {
+          setAiAnalysis(json.analysis);
+        } else {
+          setAiAnalysis({
+            ok: false,
+            provider: "adaption",
+            source_type: "unknown",
+            label: "AI analysis unavailable",
+            confidence: "low",
+            summary: json.error || "AI analysis failed. Showing rule-based classification.",
+            reasons: [],
+            verification_steps: ["Use the rule-based evidence and verify on map/satellite view."],
+            disagrees_with_rule_based: false,
+            fallback: true,
+            error: json.error || "AI analysis failed",
+          });
+        }
+      } catch (e) {
+        if (cancelled || reqId !== aiReqRef.current) return;
+        setAiAnalysis({
+          ok: false,
+          provider: "adaption",
+          source_type: "unknown",
+          label: "AI analysis unavailable",
+          confidence: "low",
+          summary: "AI analysis request failed. Showing rule-based classification.",
+          reasons: [],
+          verification_steps: ["Use the rule-based evidence and verify on map/satellite view."],
+          disagrees_with_rule_based: false,
+          fallback: true,
+          error: e instanceof Error ? e.message : "Request failed",
+        });
+      } finally {
+        if (!cancelled && reqId === aiReqRef.current) setAiLoading(false);
       }
     };
     run();
@@ -378,9 +486,86 @@ export default function Dashboard() {
     }
   };
 
+  const rerunAiAnalysis = async () => {
+    if (!selected) return;
+    const reqId = ++aiReqRef.current;
+    setAiAnalysis(null);
+    setAiLoading(true);
+    try {
+      const res = await fetch("/api/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          detection: {
+            id: selected.id,
+            latitude: selected.latitude,
+            longitude: selected.longitude,
+            brightness: selected.brightness,
+            bright_ti5: selected.bright_ti5,
+            scan: selected.scan,
+            track: selected.track,
+            acq_date: selected.acq_date,
+            acq_time: selected.acq_time,
+            satellite: selected.satellite,
+            instrument: selected.instrument,
+            confidence: selected.confidence,
+            frp: selected.frp,
+            daynight: selected.daynight,
+            type: selected.type,
+            source: selected.source,
+          },
+          classification: selected.classification,
+          context: context
+            ? {
+                placeName: context.placeName,
+                landContext: context.landContext,
+                nearbyFeatures: context.nearbyFeatures,
+              }
+            : null,
+        }),
+      });
+      const json = (await res.json()) as AnalyzeApiResponse;
+      if (reqId !== aiReqRef.current) return;
+      if (json.ok && json.analysis) {
+        setAiAnalysis(json.analysis);
+      } else {
+        setAiAnalysis({
+          ok: false,
+          provider: "adaption",
+          source_type: "unknown",
+          label: "AI analysis unavailable",
+          confidence: "low",
+          summary: json.error || "AI analysis failed. Showing rule-based classification.",
+          reasons: [],
+          verification_steps: ["Use the rule-based evidence and verify on map/satellite view."],
+          disagrees_with_rule_based: false,
+          fallback: true,
+          error: json.error || "AI analysis failed",
+        });
+      }
+    } catch (e) {
+      if (reqId !== aiReqRef.current) return;
+      setAiAnalysis({
+        ok: false,
+        provider: "adaption",
+        source_type: "unknown",
+        label: "AI analysis unavailable",
+        confidence: "low",
+        summary: "AI analysis request failed. Showing rule-based classification.",
+        reasons: [],
+        verification_steps: ["Use the rule-based evidence and verify on map/satellite view."],
+        disagrees_with_rule_based: false,
+        fallback: true,
+        error: e instanceof Error ? e.message : "Request failed",
+      });
+    } finally {
+      if (reqId === aiReqRef.current) setAiLoading(false);
+    }
+  };
+
   const copyEvidenceReport = async () => {
     if (!selected) return;
-    const text = buildEvidenceReport(selected, context);
+    const text = buildEvidenceReport(selected, context, aiAnalysis);
     try {
       await navigator.clipboard.writeText(text);
       setReportCopied(true);
@@ -402,7 +587,7 @@ export default function Dashboard() {
 
   const downloadEvidenceReport = () => {
     if (!selected) return;
-    const text = buildEvidenceReport(selected, context);
+    const text = buildEvidenceReport(selected, context, aiAnalysis);
     const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -438,7 +623,7 @@ export default function Dashboard() {
       {/* Hero */}
       <section id="top" style={{ background: "#0D0E10", borderBottom: "1px solid #636363" }}>
         <div className="container-shell" style={{ paddingTop: "min(18vw, 180px)", paddingBottom: "min(14vw, 140px)" }}>
-          <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 28 }}>NASA FIRMS + OPENSTREETMAP / INDIA REGION</p>
+          <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 28 }}>NASA FIRMS + OPENSTREETMAP + ADAPTION AI / INDIA REGION</p>
           <h1 className="t-hero-display" style={{ margin: 0, maxWidth: 1100 }}>
             See the heat.
             <br />
@@ -446,7 +631,7 @@ export default function Dashboard() {
           </h1>
           <p className="t-body-large" style={{ color: "#AAAAAA", marginTop: 36, maxWidth: 760 }}>
             AgniTrace reads real satellite thermal detections and classifies each one with evidence.
-            It helps you tell crop burning from forest fire, industrial heat, gas flares, and mining heat.
+            It uses Adaption AI for context-aware source analysis, with a deterministic rule engine as fallback, so you can separate crop burning, forest fire, industrial heat, gas flares, and mining heat.
           </p>
           <div style={{ marginTop: 44, display: "flex", gap: 16, flexWrap: "wrap", alignItems: "center" }}>
             <a className="btn-outline" href="#console">Open the console</a>
@@ -493,7 +678,7 @@ export default function Dashboard() {
             </div>
             <div style={{ maxWidth: 560 }}>
               <p className="t-body" style={{ color: "#AAAAAA", margin: 0 }}>
-                Each point is a real NASA FIRMS detection. Select a point to see its evidence, nearby context, and a map link you can verify yourself.
+                Each point is a real NASA FIRMS detection. Select a point to see rule-based evidence, Adaption AI analysis, nearby map context, and satellite links you can verify yourself.
               </p>
               {data?.meta.note && (
                 <p className="t-body" style={{ color: "#767676", marginTop: 12, fontSize: 13, lineHeight: 1.7 }}>
@@ -648,12 +833,17 @@ export default function Dashboard() {
                     {selected ? "Selected thermal detection" : "Select a point on the map"}
                   </p>
                 </div>
-                {selected && (
-                  <span style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "6px 10px", border: "1px solid #D9D9D9", fontSize: 11, color: "#1E1F2B" }}>
-                    <span className="tag-dot" style={{ background: CATEGORY_META[selected.classification.key].color }} />
-                    {selected.classification.confidence} evidence
-                  </span>
-                )}
+                {selected && (() => {
+                  const displayAi = aiAnalysis && aiAnalysis.ok && !aiAnalysis.fallback ? aiAnalysis : null;
+                  const conf = displayAi ? displayAi.confidence : selected.classification.confidence;
+                  const key = displayAi ? displayAi.source_type : selected.classification.key;
+                  return (
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "6px 10px", border: "1px solid #D9D9D9", fontSize: 11, color: "#1E1F2B" }}>
+                      <span className="tag-dot" style={{ background: CATEGORY_META[key]?.color || CATEGORY_META[selected.classification.key].color }} />
+                      {conf} evidence
+                    </span>
+                  );
+                })()}
               </div>
 
               {!selected ? (
@@ -665,18 +855,39 @@ export default function Dashboard() {
               ) : (
                 <div style={{ padding: 28, overflowY: "auto", flex: 1 }}>
                   <p className="t-label" style={{ color: "#767676", marginBottom: 10 }}>CLASSIFICATION</p>
-                  <h3 style={{ margin: "0 0 8px 0", fontSize: 28, lineHeight: 1.15, letterSpacing: "-0.02em", fontWeight: 400, color: "#1E1F2B" }}>
-                    {selected.classification.label}
-                  </h3>
-                  <p className="t-body" style={{ color: "#5A5A5A", marginTop: 0, marginBottom: 20 }}>
-                    {CATEGORY_META[selected.classification.key].description}
-                  </p>
+                  {(() => {
+                    const displayAi = aiAnalysis && aiAnalysis.ok && !aiAnalysis.fallback ? aiAnalysis : null;
+                    const primaryLabel = displayAi ? displayAi.label : selected.classification.label;
+                    const primaryKey = displayAi ? displayAi.source_type : selected.classification.key;
+                    const primaryDesc = CATEGORY_META[primaryKey]?.description || CATEGORY_META[selected.classification.key].description;
+                    return (
+                      <>
+                        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}>
+                          <h3 style={{ margin: 0, fontSize: 28, lineHeight: 1.15, letterSpacing: "-0.02em", fontWeight: 400, color: "#1E1F2B" }}>
+                            {primaryLabel}
+                          </h3>
+                          <span style={{ fontSize: 11, color: displayAi ? "#166534" : "#5A5A5A", border: "1px solid #D9D9D9", padding: "4px 8px", background: "#FFFFFF" }}>
+                            {displayAi ? "Adaption AI primary" : aiLoading ? "AI analyzing..." : "Rule-based fallback"}
+                          </span>
+                        </div>
+                        <p className="t-body" style={{ color: "#5A5A5A", marginTop: 0, marginBottom: 10 }}>
+                          {primaryDesc}
+                        </p>
+                        {displayAi && (
+                          <p className="t-body" style={{ color: "#767676", marginTop: 0, marginBottom: 20, fontSize: 13, lineHeight: 1.7 }}>
+                            Rule-based baseline: <span style={{ color: "#333" }}>{selected.classification.label}</span> ({selected.classification.score}/100).
+                          </p>
+                        )}
+                        {!displayAi && <div style={{ marginBottom: 10 }} />}
+                      </>
+                    );
+                  })()}
 
                   <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 24 }}>
                     <div style={{ borderTop: "1px solid #D9D9D9", paddingTop: 12 }}>
-                      <p className="t-label" style={{ color: "#767676", marginBottom: 6 }}>EVIDENCE SCORE</p>
+                      <p className="t-label" style={{ color: "#767676", marginBottom: 6 }}>RULE EVIDENCE SCORE</p>
                       <p style={{ margin: 0, fontSize: 24, color: "#1E1F2B", letterSpacing: "-0.02em" }}>{selected.classification.score}/100</p>
-                      <p className="t-body" style={{ margin: "8px 0 0 0", fontSize: 12, color: "#767676", lineHeight: 1.6 }}>Rule based score from available signals. Not a calibrated probability.</p>
+                      <p className="t-body" style={{ margin: "8px 0 0 0", fontSize: 12, color: "#767676", lineHeight: 1.6 }}>Rule-based score from available signals. Not a calibrated probability.</p>
                     </div>
                     <div style={{ borderTop: "1px solid #D9D9D9", paddingTop: 12 }}>
                       <p className="t-label" style={{ color: "#767676", marginBottom: 6 }}>PERSISTENCE</p>
@@ -685,12 +896,100 @@ export default function Dashboard() {
                   </div>
 
                   <div style={{ marginBottom: 24 }}>
-                    <p className="t-label" style={{ color: "#767676", marginBottom: 10 }}>WHY THIS LABEL</p>
+                    <p className="t-label" style={{ color: "#767676", marginBottom: 10 }}>WHY THIS LABEL (RULE-BASED)</p>
                     <ul style={{ margin: 0, paddingLeft: 18, color: "#1E1F2B" }}>
                       {selected.classification.reasons.map((r, i) => (
                         <li key={i} className="t-body" style={{ marginBottom: 8, color: "#333" }}>{r}</li>
                       ))}
                     </ul>
+                  </div>
+
+                  <div style={{ marginBottom: 24, border: "1px solid #D9D9D9", background: "#FAFAF8", padding: 18 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "flex-start", flexWrap: "wrap", marginBottom: 12 }}>
+                      <div>
+                        <p className="t-label" style={{ color: "#767676", marginBottom: 8 }}>ADAPTION AI ANALYSIS</p>
+                        <p className="t-body" style={{ color: "#4A4A4A", margin: 0, fontSize: 13, lineHeight: 1.7 }}>
+                          Context-aware AI classification using Adaption AI. Rule-based evidence remains the fallback.
+                        </p>
+                      </div>
+                      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "6px 10px", border: "1px solid #D9D9D9", fontSize: 11, color: "#1E1F2B", background: "#FFFFFF" }}>
+                          <span className="tag-dot" style={{ background: aiLoading ? "#D97706" : aiAnalysis?.fallback ? "#6B7280" : "#16A34A" }} />
+                          {aiLoading ? "Analyzing..." : aiAnalysis?.fallback ? "Fallback mode" : "Adaption AI"}
+                        </span>
+                        <button
+                          className="btn-text"
+                          style={{ padding: 0, fontSize: 12, color: "#1E1F2B", cursor: "pointer", textDecoration: "underline", textUnderlineOffset: 3 }}
+                          onClick={rerunAiAnalysis}
+                          disabled={aiLoading}
+                        >
+                          {aiLoading ? "Running..." : "Re-run AI analysis"}
+                        </button>
+                      </div>
+                    </div>
+
+                    {aiLoading && !aiAnalysis ? (
+                      <p className="t-body" style={{ color: "#5A5A5A", margin: 0, fontSize: 14 }}>
+                        Analyzing this detection with Adaption AI using satellite signals and map context...
+                      </p>
+                    ) : aiAnalysis ? (
+                      <div>
+                        {aiAnalysis.fallback ? (
+                          <div style={{ padding: "12px 14px", border: "1px solid #E5E5E0", background: "#FFFFFF", marginBottom: 12 }}>
+                            <p className="t-body" style={{ color: "#1E1F2B", margin: 0, fontSize: 14, fontWeight: 500 }}>Rule-based classification shown (AI fallback)</p>
+                            <p className="t-body" style={{ color: "#5A5A5A", margin: "6px 0 0 0", fontSize: 13, lineHeight: 1.7 }}>{aiAnalysis.summary}</p>
+                          </div>
+                        ) : (
+                          <>
+                            <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }}>
+                              <span style={{ width: 10, height: 10, borderRadius: 99, background: CATEGORY_META[aiAnalysis.source_type]?.color || "#6B7280", display: "inline-block" }} />
+                              <p style={{ margin: 0, fontSize: 18, color: "#1E1F2B", fontWeight: 500, lineHeight: 1.25 }}>{aiAnalysis.label}</p>
+                              <span style={{ fontSize: 11, color: "#5A5A5A", border: "1px solid #D9D9D9", padding: "3px 8px", background: "#FFFFFF" }}>
+                                {aiAnalysis.confidence} confidence
+                              </span>
+                              {aiAnalysis.model && (
+                                <span style={{ fontSize: 11, color: "#767676" }}>Model: {aiAnalysis.model}</span>
+                              )}
+                            </div>
+                            <p className="t-body" style={{ color: "#333", margin: "0 0 12px 0", fontSize: 14, lineHeight: 1.75 }}>{aiAnalysis.summary}</p>
+
+                            {aiAnalysis.disagrees_with_rule_based && aiAnalysis.disagreement_note && (
+                              <div style={{ padding: "10px 12px", borderLeft: "3px solid #D97706", background: "#FFF8EB", marginBottom: 12 }}>
+                                <p className="t-body" style={{ color: "#7C4A03", margin: 0, fontSize: 13, lineHeight: 1.7 }}>
+                                  <strong>Different from rule-based label:</strong> {aiAnalysis.disagreement_note}
+                                </p>
+                              </div>
+                            )}
+
+                            {aiAnalysis.reasons.length > 0 && (
+                              <div style={{ marginBottom: 12 }}>
+                                <p className="t-label" style={{ color: "#767676", marginBottom: 8 }}>AI REASONING</p>
+                                <ul style={{ margin: 0, paddingLeft: 18 }}>
+                                  {aiAnalysis.reasons.map((r, i) => (
+                                    <li key={i} className="t-body" style={{ marginBottom: 6, color: "#333", fontSize: 14 }}>{r}</li>
+                                  ))}
+                                </ul>
+                              </div>
+                            )}
+
+                            {aiAnalysis.verification_steps.length > 0 && (
+                              <div>
+                                <p className="t-label" style={{ color: "#767676", marginBottom: 8 }}>WHAT TO VERIFY</p>
+                                <ul style={{ margin: 0, paddingLeft: 18 }}>
+                                  {aiAnalysis.verification_steps.map((r, i) => (
+                                    <li key={i} className="t-body" style={{ marginBottom: 6, color: "#333", fontSize: 14 }}>{r}</li>
+                                  ))}
+                                </ul>
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="t-body" style={{ color: "#767676", margin: 0, fontSize: 14 }}>
+                        AI analysis will appear here.
+                      </p>
+                    )}
                   </div>
 
                   <div style={{ marginBottom: 24 }}>
@@ -763,7 +1062,7 @@ export default function Dashboard() {
                   <div style={{ borderTop: "1px solid #D9D9D9", marginTop: 20, paddingTop: 20 }}>
                     <p className="t-label" style={{ color: "#767676", marginBottom: 10 }}>EVIDENCE REPORT</p>
                     <p className="t-body" style={{ color: "#4A4A4A", marginTop: 0, marginBottom: 14, fontSize: 13, lineHeight: 1.7 }}>
-                      Copy or download this detection as a plain evidence record (real FIRMS values, classification reasons, and verification links).
+                      Copy or download this detection as a plain evidence record (real FIRMS values, rule-based reasons, Adaption AI analysis when available, and verification links).
                     </p>
                     <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
                       <button className="btn-outline" style={{ color: "#1E1F2B", borderColor: "#767676", background: "transparent", cursor: "pointer" }} onClick={copyEvidenceReport}>
@@ -1049,18 +1348,18 @@ export default function Dashboard() {
           <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 0.9fr) minmax(0, 1.1fr)", gap: 60 }} className="method-grid">
             <div>
               <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 18 }}>METHOD</p>
-              <h2 className="t-section-display" style={{ margin: 0 }}>Simple rules. Real evidence.</h2>
+              <h2 className="t-section-display" style={{ margin: 0 }}>Rules + AI. Real evidence.</h2>
               <p className="t-body-large" style={{ color: "#AAAAAA", marginTop: 28, maxWidth: 520 }}>
-                AgniTrace does not guess blindly. It uses transparent rules on satellite signals and shows the reason for every label. Map context is shown for human verification.
+                AgniTrace does not guess blindly. It applies transparent rules on satellite signals, then uses Adaption AI to interpret the full context (including nearby map features). If AI is unavailable, the deterministic rule engine remains the fallback.
               </p>
             </div>
             <div style={{ display: "grid", gap: 0 }}>
               {[
                 ["01", "Collect", "Load real thermal anomaly detections from NASA FIRMS (satellite, time, coordinates, FRP, brightness, confidence)."],
                 ["02", "Group", "Check whether the same location appears again on other days. Repetition suggests a fixed source like a plant, flare, or mine."],
-                ["03", "Classify", "Apply transparent rules using FIRMS source type (when available), persistence, FRP, brightness, day/night, season, and location to assign a likely source."],
-                ["04", "Verify", "For a selected point, fetch nearby OpenStreetMap features (industrial area, farm, mine, forest, power plant) and show satellite links for human verification."],
-                ["05", "Explain", "Show the evidence and a deterministic rule-based evidence score (not a calibrated probability). If evidence is weak, mark it as needs review instead of overclaiming."],
+                ["03", "Classify (rules)", "Apply transparent deterministic rules using FIRMS source type (when available), persistence, FRP, brightness, day/night, season, and location to assign a baseline source label."],
+                ["04", "Analyze (AI)", "Send the detection evidence and nearby OpenStreetMap context to Adaption AI for context-aware classification. AI can confirm or challenge the rule-based label, but it must stay evidence-based."],
+                ["05", "Verify & explain", "Show both AI and rule-based evidence, verification links, and a clear note when evidence is weak. If AI fails, the rule-based result is shown as fallback."],
               ].map(([num, title, desc]) => (
                 <div key={num} style={{ display: "grid", gridTemplateColumns: "60px 160px 1fr", gap: 20, padding: "22px 0", borderBottom: "1px solid #3A3B45" }} className="method-row">
                   <span className="t-label" style={{ color: "#767676" }}>{num}</span>
@@ -1104,9 +1403,18 @@ export default function Dashboard() {
                 </a>
               </div>
               <div style={{ borderTop: "1px solid #636363", paddingTop: 20 }}>
+                <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 10 }}>ADAPTION AI</p>
+                <p className="t-body" style={{ color: "#EFEFEF", marginTop: 0, marginBottom: 8 }}>
+                  Context-aware AI analysis for selected detections. The model receives the FIRMS evidence and OSM context and returns a structured, evidence-based classification. If the AI is unavailable, AgniTrace falls back to the deterministic rule engine.
+                </p>
+                <a className="btn-text" style={{ color: "#EFEFEF", padding: 0, fontSize: 14 }} href="https://adaptionlabs.ai/" target="_blank" rel="noreferrer">
+                  adaptionlabs.ai
+                </a>
+              </div>
+              <div style={{ borderTop: "1px solid #636363", paddingTop: 20 }}>
                 <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 10 }}>PROBLEM CONTEXT</p>
                 <p className="t-body" style={{ color: "#EFEFEF", marginTop: 0, marginBottom: 8 }}>
-                  Built for the Adaptics Open Innovation Hackathon (Makers Need More / MnM), inspired by SIH 2026 Problem Statement SIH26162 (National Technical Research Organisation) on detection and classification of industrial fires and persistent thermal sources using NASA FIRMS, OSM, and satellite data. AgniTrace uses a deterministic rule-based evidence engine (not an ML/AI model).
+                  Built for the Adaptics Open Innovation Hackathon (Makers Need More / MnM), inspired by SIH 2026 Problem Statement SIH26162 (National Technical Research Organisation) on detection and classification of industrial fires and persistent thermal sources using NASA FIRMS, OSM, and satellite data. AgniTrace uses Adaption AI for context-aware analysis with a deterministic rule-based fallback engine.
                 </p>
               </div>
             </div>
@@ -1142,7 +1450,7 @@ export default function Dashboard() {
                 <div style={{ display: "grid", gap: 12 }}>
                   <a className="t-body" style={{ color: "#EFEFEF", fontSize: 14 }} href="https://firms.modaps.eosdis.nasa.gov/" target="_blank" rel="noreferrer">NASA FIRMS</a>
                   <a className="t-body" style={{ color: "#EFEFEF", fontSize: 14 }} href="https://www.openstreetmap.org/" target="_blank" rel="noreferrer">OpenStreetMap</a>
-                  <a className="t-body" style={{ color: "#EFEFEF", fontSize: 14 }} href="https://overpass-api.de/" target="_blank" rel="noreferrer">Overpass API</a>
+                  <a className="t-body" style={{ color: "#EFEFEF", fontSize: 14 }} href="https://adaptionlabs.ai/" target="_blank" rel="noreferrer">Adaption AI</a>
                 </div>
               </div>
               <div>
@@ -1157,7 +1465,7 @@ export default function Dashboard() {
           </div>
           <div style={{ marginTop: 60, paddingTop: 24, borderTop: "1px solid #3A3B45", display: "flex", justifyContent: "space-between", gap: 20, flexWrap: "wrap" }}>
             <p className="t-body" style={{ color: "#767676", margin: 0, fontSize: 14 }}>
-              Built for the Adaptics Open Innovation Hackathon (MnM). Based on SIH 2026 PS SIH26162. Real data from NASA FIRMS and OpenStreetMap.
+              Built for the Adaptics Open Innovation Hackathon (MnM). Based on SIH 2026 PS SIH26162. Real data from NASA FIRMS and OpenStreetMap. AI analysis by Adaption AI.
             </p>
             <p className="t-body" style={{ color: "#767676", margin: 0, fontSize: 14 }}>
               AgniTrace
