@@ -293,15 +293,35 @@ export function classifyDetection(
       }
     } else if (persistenceDays >= 2 && (frp >= 3 || typeMissing)) {
       // Repeating source in a short window
-      key = typeMissing ? "unknown" : "vegetation_fire";
-      score = (typeMissing ? 44 : 54) + (firmsConf === "high" ? 4 : firmsConf === "nominal" ? 2 : 0) + Math.min(6, persistenceDays);
-      reasons.push(`Detected on ${persistenceDays} different UTC days at the same location, so this source is worth watching.`);
-      reasons.push(`FRP ${frp.toFixed(1)} MW, brightness ${bright.toFixed(1)} K, ${isNight ? "night" : "day"} detection.`);
-      reasons.push(`FIRMS confidence: ${d.confidence || "unknown"}.`);
-      if (typeMissing) {
+      const repeatedIndustrialLike =
+        typeMissing &&
+        (persistenceDays >= 4 || isNight || miningBelt || isGujaratOilBelt(d.latitude, d.longitude) || frp < 2);
+
+      if (typeMissing && repeatedIndustrialLike) {
+        key = "unknown";
+        score = 44 + (firmsConf === "high" ? 4 : firmsConf === "nominal" ? 2 : 0) + Math.min(6, persistenceDays);
+        reasons.push(`Detected on ${persistenceDays} different UTC days at the same location, so this source is worth watching.`);
+        reasons.push(`FRP ${frp.toFixed(1)} MW, brightness ${bright.toFixed(1)} K, ${isNight ? "night" : "day"} detection.`);
+        reasons.push(`FIRMS confidence: ${d.confidence || "unknown"}.`);
         reasons.push("The feed record does not include a FIRMS source type, so the source could be vegetation fire, agricultural burning, or a local persistent heat source.");
         reasons.push("Use nearby map context and satellite view to verify before treating this as a confirmed source type.");
+      } else if (typeMissing) {
+        // Short-lived (2-3 day) daytime repeating fire with no industrial-belt/night signal:
+        // possible vegetation/biomass fire, but type is unconfirmed.
+        key = "vegetation_fire";
+        score = 40 + (firmsConf === "high" ? 4 : 2) + (frp >= 5 ? 2 : 0) + (isDay ? 1 : 0);
+        score = Math.min(score, 46);
+        reasons.push(`Detected on ${persistenceDays} different UTC days at the same location, which suggests a short repeating fire.`);
+        reasons.push(`FRP ${frp.toFixed(1)} MW, brightness ${bright.toFixed(1)} K, ${isNight ? "night" : "day"} detection.`);
+        reasons.push(`FIRMS confidence: ${d.confidence || "unknown"}.`);
+        reasons.push("FIRMS source type is missing; short-lived repeating daytime heat is more consistent with vegetation/biomass burning than a fixed industrial source, but it is not confirmed.");
+        reasons.push("Nearby OpenStreetMap context can help a human verify this classification.");
       } else {
+        key = "vegetation_fire";
+        score = 54 + (firmsConf === "high" ? 4 : firmsConf === "nominal" ? 2 : 0) + Math.min(6, persistenceDays);
+        reasons.push(`Detected on ${persistenceDays} different UTC days at the same location, so this source is worth watching.`);
+        reasons.push(`FRP ${frp.toFixed(1)} MW, brightness ${bright.toFixed(1)} K, ${isNight ? "night" : "day"} detection.`);
+        reasons.push(`FIRMS confidence: ${d.confidence || "unknown"}.`);
         reasons.push("Short persistence window; could be an active fire that continued across the day boundary.");
       }
     } else if (frp >= 15 && isNight) {
@@ -315,33 +335,74 @@ export function classifyDetection(
       if (typeMissing) {
         // Missing FIRMS type: require stronger vegetation-specific evidence before
         // labeling as vegetation fire; otherwise mark as needs review.
-        key = "unknown";
-        score = Math.max(evidence, 40);
-        reasons.push(`Heat signature recorded (FRP ${frp.toFixed(1)} MW, brightness ${bright.toFixed(1)} K).`);
-        reasons.push(`FIRMS confidence: ${d.confidence || "unknown"}, ${isNight ? "night" : "day"} detection, ${season}.`);
+        const inIndustrialBelt = miningBelt || isGujaratOilBelt(d.latitude, d.longitude);
+        const hasVegetationEvidence =
+          (firmsConf === "nominal" || firmsConf === "high") &&
+          frp >= 1.0 &&
+          frp < 80 &&
+          persistenceDays <= 2 &&
+          (isDay || frp >= 10) &&
+          (!inIndustrialBelt || (isDay && persistenceDays <= 1 && (isIndoGangeticPlain(d.latitude, d.longitude) || cropSeason)));
 
-        if (persistenceDays >= 2) {
-          reasons.push(`Detected on ${persistenceDays} days near this location, which suggests a repeating source, but the source type is still unclear.`);
+        const hasStrongVegetationRegion =
+          isIndoGangeticPlain(d.latitude, d.longitude) ||
+          isPunjabHaryanaAdjacent(d.latitude, d.longitude) ||
+          nw ||
+          isHimalayanFoothills(d.latitude, d.longitude) ||
+          ne ||
+          isWesternIndia(d.latitude, d.longitude);
+
+        if (hasVegetationEvidence && (hasStrongVegetationRegion || (isDay && frp >= 3))) {
+          key = "vegetation_fire";
+          score = 38 + (firmsConf === "high" ? 4 : 2) + (frp >= 5 ? 2 : 0) + (frp >= 15 ? 1 : 0) + (isDay ? 1 : 0);
+          score = Math.min(score, 44); // type-missing vegetation guess stays conservative ("Possible", not "Likely")
+          reasons.push(`Heat signature recorded (FRP ${frp.toFixed(1)} MW, brightness ${bright.toFixed(1)} K).`);
+          reasons.push(`FIRMS confidence: ${d.confidence || "unknown"}, ${isDay ? "day" : "night"} detection, ${season}.`);
+          if (persistenceDays <= 1) {
+            reasons.push("Short lived detection (1 day in this window), which is more consistent with open burning/fire than a fixed industrial source.");
+          } else {
+            reasons.push(`Detected on ${persistenceDays} days near this location; could be a short-lived fire or repeated local burning.`);
+          }
+          if (nw || isPunjabHaryanaAdjacent(d.latitude, d.longitude) || isIndoGangeticPlain(d.latitude, d.longitude)) {
+            reasons.push("Location is in or near the Indo-Gangetic/plain crop-burning belt, which supports a vegetation/crop-burning possibility (not confirmed).");
+          } else if (isHimalayanFoothills(d.latitude, d.longitude)) {
+            reasons.push("Location is near Himalayan foothills where forest or scrub fires can occur.");
+          } else if (ne) {
+            reasons.push("Location is in the north east/hilly region where vegetation and forest fires are common.");
+          } else {
+            reasons.push("Location and signal are more consistent with vegetation/biomass burning than a confirmed industrial source, but the type is not confirmed.");
+          }
+          reasons.push("FIRMS source type is missing, so this is marked as possible vegetation fire and should be verified on map/satellite view.");
+          reasons.push("Nearby OpenStreetMap context can help a human verify this classification.");
         } else {
-          reasons.push("Short lived detection (1 day in this window).");
-        }
+          key = "unknown";
+          score = Math.max(evidence, 40);
+          reasons.push(`Heat signature recorded (FRP ${frp.toFixed(1)} MW, brightness ${bright.toFixed(1)} K).`);
+          reasons.push(`FIRMS confidence: ${d.confidence || "unknown"}, ${isNight ? "night" : "day"} detection, ${season}.`);
 
-        if (nw || isPunjabHaryanaAdjacent(d.latitude, d.longitude) || isIndoGangeticPlain(d.latitude, d.longitude)) {
-          reasons.push("Location is in or near the Indo-Gangetic plain; agricultural burning, vegetation fire, or local industrial heat are possible.");
-        } else if (miningBelt) {
-          reasons.push("Location is in a central/eastern India belt with mining and industrial activity; local context should be checked.");
-        } else if (isWesternIndia(d.latitude, d.longitude)) {
-          reasons.push("Location is in western India; source could be vegetation, agricultural, or local industrial activity.");
-        } else if (isHimalayanFoothills(d.latitude, d.longitude)) {
-          reasons.push("Location is near Himalayan foothills where forest/scrub fires or other local heat sources are possible.");
-        } else if (ne) {
-          reasons.push("Location is in the north east/hilly region where vegetation and forest fires are common, but the source type is not confirmed.");
-        } else {
-          reasons.push("The thermal signal is real, but the source type is uncertain from the satellite signal alone.");
-        }
+          if (persistenceDays >= 2) {
+            reasons.push(`Detected on ${persistenceDays} days near this location, which suggests a repeating source, but the source type is still unclear.`);
+          } else {
+            reasons.push("Short lived detection (1 day in this window).");
+          }
 
-        reasons.push("FIRMS source type is missing, so this is marked for review instead of guessing a vegetation fire.");
-        reasons.push("Nearby OpenStreetMap context can help a human verify this classification.");
+          if (nw || isPunjabHaryanaAdjacent(d.latitude, d.longitude) || isIndoGangeticPlain(d.latitude, d.longitude)) {
+            reasons.push("Location is in or near the Indo-Gangetic plain; agricultural burning, vegetation fire, or local industrial heat are possible.");
+          } else if (miningBelt) {
+            reasons.push("Location is in a central/eastern India belt with mining and industrial activity; local context should be checked.");
+          } else if (isWesternIndia(d.latitude, d.longitude)) {
+            reasons.push("Location is in western India; source could be vegetation, agricultural, or local industrial activity.");
+          } else if (isHimalayanFoothills(d.latitude, d.longitude)) {
+            reasons.push("Location is near Himalayan foothills where forest/scrub fires or other local heat sources are possible.");
+          } else if (ne) {
+            reasons.push("Location is in the north east/hilly region where vegetation and forest fires are common, but the source type is not confirmed.");
+          } else {
+            reasons.push("The thermal signal is real, but the source type is uncertain from the satellite signal alone.");
+          }
+
+          reasons.push("FIRMS source type is missing, so this is marked for review instead of guessing a vegetation fire.");
+          reasons.push("Nearby OpenStreetMap context can help a human verify this classification.");
+        }
       } else {
         key = "vegetation_fire";
         score = 55 + (firmsConf === "high" ? 6 : firmsConf === "nominal" ? 2 : 0) + (frp >= 10 ? 3 : 0);
