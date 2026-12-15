@@ -688,7 +688,7 @@ export default function Dashboard() {
       {/* Hero */}
       <section id="top" style={{ background: "#0D0E10", borderBottom: "1px solid #636363" }}>
         <div className="container-shell" style={{ paddingTop: "min(18vw, 180px)", paddingBottom: "min(14vw, 140px)" }}>
-          <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 28 }}>NASA FIRMS + OPENSTREETMAP + ADAPTION AI / INDIA REGION</p>
+          <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 28 }}>NASA FIRMS + OPENSTREETMAP / INDIA REGION</p>
           <h1 className="t-hero-display" style={{ margin: 0, maxWidth: 1100 }}>
             See the heat.
             <br />
