@@ -69,7 +69,15 @@ function extractOutputText(payload: unknown): string {
   const parts: string[] = [];
   for (const item of output) {
     if (!isRecord(item)) continue;
-    if (item.type === "message" && Array.isArray(item.content)) {
+    // Adaption returns reasoning messages with content[].text
+    if (Array.isArray(item.content)) {
+      for (const c of item.content) {
+        if (!isRecord(c)) continue;
+        if (typeof c.text === "string") {
+          parts.push(c.text);
+        }
+      }
+    } else if (item.type === "message" && Array.isArray(item.content)) {
       for (const c of item.content) {
         if (!isRecord(c)) continue;
         if (c.type === "output_text" && typeof c.text === "string") {
@@ -248,7 +256,7 @@ async function callAdaption(
         model,
         instructions: system,
         input: `Analyze this detection and return JSON only.\n\n${JSON.stringify(userPayload)}`,
-        max_output_tokens: 700,
+        max_output_tokens: 1500,
         temperature: 0.1,
         store: false,
       }),
