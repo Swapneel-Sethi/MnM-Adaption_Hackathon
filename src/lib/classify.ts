@@ -108,7 +108,7 @@ export function classifyDetection(
     reasons.push("FIRMS source type marks this detection as an offshore source.");
     reasons.push(`Detected at ${d.latitude.toFixed(4)}, ${d.longitude.toFixed(4)}.`);
   } else if (firmsType === 2) {
-    // Static land source (industrial, gas flare, mine, landfill, etc.)
+    // Static land source (industrial, gas flare, mine, etc.)
     if (persistenceDays >= 3 && frp >= 5) {
       key = "gas_flare";
       score = 78;
@@ -300,7 +300,7 @@ export function classifyDetection(
       score = 42 + (firmsConf === "high" ? 6 : firmsConf === "nominal" ? 3 : 0) + (frp >= 30 ? 4 : 0);
       reasons.push(`Night detection with moderate/high FRP (${frp.toFixed(1)} MW) can indicate an active fire or an industrial heat source.`);
       reasons.push(`Brightness ${bright.toFixed(1)} K, FIRMS confidence ${d.confidence || "unknown"}.`);
-      reasons.push("Map context is needed to separate vegetation fire from industrial or waste burning.");
+      reasons.push("Map context is needed to separate vegetation fire from an industrial or other persistent heat source.");
     } else {
       // Generic fallback (common for NRT missing type)
       if (typeMissing) {
@@ -396,8 +396,6 @@ function landContextHintFor(key: Classification["key"]): string {
       return "Check for refineries, oil/gas facilities, or industrial plants nearby.";
     case "mining_heat":
       return "Check for mines, quarries, or coal fields nearby.";
-    case "waste_burning":
-      return "Check for landfills, waste sites, or urban edges nearby.";
     case "volcanic":
       return "Volcanic source reported by FIRMS.";
     case "offshore":

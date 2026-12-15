@@ -345,7 +345,7 @@ export default function Dashboard() {
       let s = 0;
       s += Math.min(10, d.classification.persistenceDays) * 6;
       s += Math.min(30, d.frp) * 0.8;
-      if (["industrial_persistent", "gas_flare", "mining_heat", "waste_burning"].includes(d.classification.key)) s += 18;
+      if (["industrial_persistent", "gas_flare", "mining_heat"].includes(d.classification.key)) s += 18;
       if (d.classification.key === "offshore") s += 12;
       if (d.classification.key === "unknown") s += 6;
       if (d.classification.confidence === "high") s += 8;
@@ -353,7 +353,7 @@ export default function Dashboard() {
       if (d.daynight === "N") s += 2;
       return s;
     };
-    const candidates = filtered.filter((d) => d.classification.persistenceDays >= 2 || ["industrial_persistent","gas_flare","mining_heat","waste_burning","offshore"].includes(d.classification.key));
+    const candidates = filtered.filter((d) => d.classification.persistenceDays >= 2 || ["industrial_persistent","gas_flare","mining_heat","offshore"].includes(d.classification.key));
     const ranked = [...candidates].sort((a, b) => score(b) - score(a) || b.frp - a.frp);
     const seen = new Set<string>();
     const out: EnrichedDetection[] = [];
@@ -445,7 +445,7 @@ export default function Dashboard() {
           </h1>
           <p className="t-body-large" style={{ color: "#AAAAAA", marginTop: 36, maxWidth: 760 }}>
             AgniTrace reads real satellite thermal detections and classifies each one with evidence.
-            It helps you tell crop burning from forest fire, industrial heat, gas flares, mining, and waste burning.
+            It helps you tell crop burning from forest fire, industrial heat, gas flares, and mining heat.
           </p>
           <div style={{ marginTop: 44, display: "flex", gap: 16, flexWrap: "wrap", alignItems: "center" }}>
             <a className="btn-outline" href="#console">Open the console</a>
@@ -788,7 +788,7 @@ export default function Dashboard() {
               <h2 className="t-section-display" style={{ margin: 0, maxWidth: 900 }}>What needs attention first.</h2>
             </div>
             <p className="t-body" style={{ color: "#AAAAAA", maxWidth: 560, margin: 0 }}>
-              This list is computed from real FIRMS signals: repeating locations, higher FRP, and source types that usually need inspection (industrial, gas flare, mining, waste, offshore). It is a decision aid, not an automatic enforcement action.
+              This list is computed from real FIRMS signals: repeating locations, higher FRP, and source types that usually need inspection (industrial, gas flare, mining, offshore). It is a decision aid, not an automatic enforcement action.
             </p>
           </div>
 
@@ -846,7 +846,7 @@ export default function Dashboard() {
                   else if (d.classification.persistenceDays >= 2) reasons.push("Repeats 2 days");
                   if (d.frp >= 20) reasons.push("High FRP");
                   else if (d.frp >= 8) reasons.push("Moderate FRP");
-                  if (["industrial_persistent", "gas_flare", "mining_heat", "waste_burning"].includes(d.classification.key)) reasons.push("Fixed source signal");
+                  if (["industrial_persistent", "gas_flare", "mining_heat"].includes(d.classification.key)) reasons.push("Fixed source signal");
                   if (d.classification.key === "offshore") reasons.push("Offshore heat source");
                   if (d.classification.key === "unknown") reasons.push("Needs review");
                   if (d.daynight === "N") reasons.push("Night detection");
@@ -1000,7 +1000,7 @@ export default function Dashboard() {
                     ["Crop burning", "Helps pollution control teams spot seasonal burning clusters and act early."],
                     ["Industrial / flare / mining", "Helps regulators monitor repeating sources and check compliance."],
                     ["Forest or vegetation fire", "Helps disaster and forest teams see active fire signals fast."],
-                    ["Waste burning", "Helps city and local bodies find landfill or urban burning hotspots."],
+                    ["Needs review", "Flags unclear hotspots so an officer can verify them before action."],
                   ].map(([title, desc]) => (
                     <div key={title} style={{ display: "grid", gridTemplateColumns: "180px 1fr", gap: 16 }} className="impact-row">
                       <p className="t-body" style={{ margin: 0, color: "#1E1F2B" }}>{title}</p>

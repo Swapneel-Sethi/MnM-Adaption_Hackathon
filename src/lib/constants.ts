@@ -98,13 +98,6 @@ export const CATEGORY_META: Record<
     mutedColor: "#854D0E",
     description: "Heat near mining or quarry activity, possibly from extraction, equipment, or associated burning.",
   },
-  waste_burning: {
-    label: "Likely waste or landfill burning",
-    shortLabel: "Waste burning",
-    color: "#EA580C",
-    mutedColor: "#C2410C",
-    description: "Heat near urban or waste disposal context, consistent with landfill or waste burning.",
-  },
   volcanic: {
     label: "Volcanic activity",
     shortLabel: "Volcanic",
@@ -134,7 +127,6 @@ export const CATEGORY_ORDER: ClassificationKey[] = [
   "crop_burning",
   "vegetation_fire",
   "mining_heat",
-  "waste_burning",
   "volcanic",
   "offshore",
   "unknown",

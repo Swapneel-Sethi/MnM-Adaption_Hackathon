@@ -24,7 +24,6 @@ export type ClassificationKey =
   | "industrial_persistent"
   | "gas_flare"
   | "mining_heat"
-  | "waste_burning"
   | "volcanic"
   | "offshore"
   | "unknown";
