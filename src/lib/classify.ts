@@ -109,21 +109,27 @@ export function classifyDetection(
     reasons.push(`Detected at ${d.latitude.toFixed(4)}, ${d.longitude.toFixed(4)}.`);
   } else if (firmsType === 2) {
     // Static land source (industrial, gas flare, mine, etc.)
-    if (persistenceDays >= 3 && frp >= 5) {
+    const inOilGasBelt = isGujaratOilBelt(d.latitude, d.longitude);
+
+    if (persistenceDays >= 5 && frp >= 8 && (isNight || inOilGasBelt)) {
       key = "gas_flare";
-      score = 78;
-      reasons.push("FIRMS source type is 'other static land source' (type 2), which often includes industrial heat and flares.");
+      score = 74;
+      reasons.push("FIRMS source type is 'other static land source' (type 2), which includes industrial heat and possible flaring.");
       reasons.push(`This location was detected on ${persistenceDays} different days in the selected window, which indicates a repeating fixed source.`);
+      reasons.push(`FRP ${frp.toFixed(1)} MW, ${isNight ? "night" : "day"} detection, brightness ${bright.toFixed(1)} K.`);
+      if (inOilGasBelt) {
+        reasons.push("Location is in a western India belt with known oil, gas, and industrial activity (coordinate based check).");
+        score += 3;
+      }
       if (isNight) {
-        reasons.push("Detected at night, which strengthens the case for a persistent industrial heat source rather than open field burning.");
-        score += 5;
+        reasons.push("Night detection strengthens the case for a persistent industrial heat source rather than open field burning.");
+        score += 3;
       }
       if (frp >= 20) {
-        reasons.push(`High fire radiative power (${frp.toFixed(1)} MW) is consistent with a strong industrial or flare source.`);
-        score += 4;
-      } else {
-        reasons.push(`Fire radiative power is ${frp.toFixed(1)} MW.`);
+        reasons.push("Higher FRP is consistent with a strong controlled heat source.");
+        score += 2;
       }
+      reasons.push("Gas flare is possible, but confirm with map/satellite context because other fixed industrial sources can look similar.");
     } else if (miningBelt) {
       key = "mining_heat";
       score = 64;
@@ -134,21 +140,24 @@ export function classifyDetection(
         score += 6;
       }
       reasons.push(`FRP ${frp.toFixed(1)} MW, brightness ${bright.toFixed(1)} K.`);
+      reasons.push("Confirm with nearby map context because industrial plants and kilns can also appear in this region.");
     } else if (persistenceDays >= 2) {
       key = "industrial_persistent";
-      score = 70;
+      score = 68;
       reasons.push("FIRMS source type is 'other static land source' (type 2).");
       reasons.push(`Detected on ${persistenceDays} different days at the same location, which suggests a fixed source.`);
       reasons.push(`FRP ${frp.toFixed(1)} MW, ${isNight ? "night" : "day"} detection.`);
       if (isNight) score += 4;
+      if (frp >= 15) score += 2;
+      reasons.push("This is consistent with a persistent industrial heat source; specific source type (flare, plant, kiln, mine) needs map verification.");
     } else {
       key = "industrial_persistent";
       score = 56;
       reasons.push("FIRMS source type is 'other static land source' (type 2).");
-      reasons.push("This suggests a fixed land heat source (industrial, flare, mine, or waste site) rather than a moving vegetation fire.");
+      reasons.push("This suggests a fixed land heat source (industrial, flare, mine, or similar) rather than a moving vegetation fire.");
       reasons.push(`FRP ${frp.toFixed(1)} MW, ${isNight ? "night" : "day"} detection.`);
       if (frp >= 15) {
-        reasons.push("Higher FRP increases confidence in an active industrial/waste heat source.");
+        reasons.push("Higher FRP increases confidence in an active fixed heat source.");
         score += 5;
       }
       reasons.push("More days of observation would strengthen persistence evidence.");
@@ -248,16 +257,16 @@ export function classifyDetection(
       }
       reasons.push("FIRMS source type is not in this feed; verify on satellite/map view before confirming mining activity.");
       score -= 2;
-    } else if (typeMissing && persistenceDays >= 4 && frp >= 5 && isNight && isGujaratOilBelt(d.latitude, d.longitude)) {
+    } else if (typeMissing && persistenceDays >= 5 && frp >= 5 && isNight && isGujaratOilBelt(d.latitude, d.longitude)) {
       key = "gas_flare";
-      score = 66 + (firmsConf === "high" ? 4 : 0) + Math.min(6, persistenceDays);
+      score = 64 + (firmsConf === "high" ? 4 : 0) + Math.min(4, persistenceDays);
       reasons.push("Location is in a western India belt where oil/gas/industrial activity is common (real coordinate based check).");
       reasons.push(`Detected on ${persistenceDays} different days at the same location, which suggests a fixed repeating source.`);
       reasons.push(`Night detection with FRP ${frp.toFixed(1)} MW is consistent with a possible gas flare or persistent industrial heat source.`);
       reasons.push(`FIRMS confidence: ${d.confidence || "unknown"}.`);
       reasons.push("FIRMS source type is not in this feed; verify with satellite/map context before confirming a flare.");
       score -= 3;
-    } else if (typeMissing && persistenceDays >= 5 && frp >= 5) {
+    } else if (typeMissing && persistenceDays >= 4 && frp >= 5) {
       key = "industrial_persistent";
       score = (typeMissing ? 64 : 60) + (firmsConf === "high" ? 4 : 0) + (isNight ? 4 : 0);
       reasons.push(`Detected on ${persistenceDays} different days at the same location, which suggests a fixed heat source.`);
