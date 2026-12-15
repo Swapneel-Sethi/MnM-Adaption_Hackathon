@@ -127,6 +127,10 @@ export default function Dashboard() {
   const [newSinceRefresh, setNewSinceRefresh] = useState<number>(0);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
   const [reportCopied, setReportCopied] = useState(false);
+  const [watchlistLimit, setWatchlistLimit] = useState<number>(10);
+  const [priorityLimit, setPriorityLimit] = useState<number>(10);
+  const [watchlistInput, setWatchlistInput] = useState<string>("10");
+  const [priorityInput, setPriorityInput] = useState<string>("10");
 
   const load = async (isRefresh = false) => {
     if (loadInFlight.current) return;
@@ -318,7 +322,7 @@ export default function Dashboard() {
 
   const allCounts = useMemo(() => summarizeByCategory(detections), [detections]);
 
-  const watchlist = useMemo(() => topPersistent(filtered, 10), [filtered]);
+  const watchlistAll = useMemo(() => topPersistent(filtered, 999999), [filtered]);
 
   const feedInsights = useMemo(() => {
     let latestMs = 0;
@@ -336,7 +340,7 @@ export default function Dashboard() {
     return { latestMs, last24h, latestLabel };
   }, [filtered]);
 
-  const priorityQueue = useMemo(() => {
+  const priorityAll = useMemo(() => {
     const score = (d: EnrichedDetection) => {
       let s = 0;
       s += Math.min(10, d.classification.persistenceDays) * 6;
@@ -358,10 +362,12 @@ export default function Dashboard() {
       if (seen.has(k)) continue;
       seen.add(k);
       out.push(d);
-      if (out.length >= 8) break;
     }
     return out;
   }, [filtered]);
+
+  const priorityQueue = useMemo(() => priorityAll.slice(0, Math.max(1, priorityLimit)), [priorityAll, priorityLimit]);
+  const watchlist = useMemo(() => watchlistAll.slice(0, Math.max(1, watchlistLimit)), [watchlistAll, watchlistLimit]);
 
   const onSelect = (d: EnrichedDetection) => {
     setSelectedId(d.id);
@@ -786,6 +792,44 @@ export default function Dashboard() {
             </p>
           </div>
 
+          <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", marginBottom: 18 }}>
+            <span className="t-body" style={{ color: "#AAAAAA", fontSize: 14 }}>
+              Showing {Math.min(priorityQueue.length, priorityAll.length)} of {priorityAll.length} locations
+            </span>
+            <label className="t-label" style={{ color: "#767676", display: "flex", alignItems: "center", gap: 8 }}>
+              SHOW
+              <input
+                value={priorityInput}
+                onChange={(e) => setPriorityInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    const n = parseInt(priorityInput, 10);
+                    if (Number.isFinite(n) && n > 0) setPriorityLimit(n);
+                  }
+                }}
+                inputMode="numeric"
+                style={{ width: 90, background: "#0D0E10", color: "#EFEFEF", border: "1px solid #636363", padding: "8px 10px", fontSize: 13 }}
+                placeholder="10"
+              />
+            </label>
+            <button
+              className="btn-text"
+              style={{ padding: 0, fontSize: 13, color: "#EFEFEF" }}
+              onClick={() => {
+                const n = parseInt(priorityInput, 10);
+                if (Number.isFinite(n) && n > 0) setPriorityLimit(n);
+              }}
+            >
+              Apply
+            </button>
+            <button className="btn-text" style={{ padding: 0, fontSize: 13, color: "#EFEFEF" }} onClick={() => { setPriorityLimit(priorityAll.length || 1); setPriorityInput(String(priorityAll.length || 0)); }}>
+              Show all
+            </button>
+            <button className="btn-text" style={{ padding: 0, fontSize: 13, color: "#AAAAAA" }} onClick={() => { setPriorityLimit(10); setPriorityInput("10"); }}>
+              Reset to 10
+            </button>
+          </div>
+
           <div style={{ overflowX: "auto" }}>
             <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 920 }}>
               <thead>
@@ -856,6 +900,44 @@ export default function Dashboard() {
             <p className="t-body" style={{ color: "#AAAAAA", maxWidth: 520, margin: 0 }}>
               Locations detected on more than one day deserve attention. Repeating heat at the same spot is a strong signal of industrial activity, flaring, mining, or ongoing burning.
             </p>
+          </div>
+
+          <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", marginBottom: 18 }}>
+            <span className="t-body" style={{ color: "#AAAAAA", fontSize: 14 }}>
+              Showing {Math.min(watchlist.length, watchlistAll.length)} of {watchlistAll.length} locations
+            </span>
+            <label className="t-label" style={{ color: "#767676", display: "flex", alignItems: "center", gap: 8 }}>
+              SHOW
+              <input
+                value={watchlistInput}
+                onChange={(e) => setWatchlistInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    const n = parseInt(watchlistInput, 10);
+                    if (Number.isFinite(n) && n > 0) setWatchlistLimit(n);
+                  }
+                }}
+                inputMode="numeric"
+                style={{ width: 90, background: "#0D0E10", color: "#EFEFEF", border: "1px solid #636363", padding: "8px 10px", fontSize: 13 }}
+                placeholder="10"
+              />
+            </label>
+            <button
+              className="btn-text"
+              style={{ padding: 0, fontSize: 13, color: "#EFEFEF" }}
+              onClick={() => {
+                const n = parseInt(watchlistInput, 10);
+                if (Number.isFinite(n) && n > 0) setWatchlistLimit(n);
+              }}
+            >
+              Apply
+            </button>
+            <button className="btn-text" style={{ padding: 0, fontSize: 13, color: "#EFEFEF" }} onClick={() => { setWatchlistLimit(watchlistAll.length || 1); setWatchlistInput(String(watchlistAll.length || 0)); }}>
+              Show all
+            </button>
+            <button className="btn-text" style={{ padding: 0, fontSize: 13, color: "#AAAAAA" }} onClick={() => { setWatchlistLimit(10); setWatchlistInput("10"); }}>
+              Reset to 10
+            </button>
           </div>
 
           <div style={{ overflowX: "auto" }}>
