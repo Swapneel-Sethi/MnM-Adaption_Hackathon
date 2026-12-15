@@ -10,6 +10,7 @@ import {
 } from "react-leaflet";
 import type { EnrichedDetection } from "@/lib/types";
 import { CATEGORY_META } from "@/lib/constants";
+import { gridKey } from "@/lib/geo";
 import "leaflet/dist/leaflet.css";
 
 type Props = {
@@ -18,12 +19,56 @@ type Props = {
   onSelect: (d: EnrichedDetection) => void;
 };
 
-function FitBounds({ detections }: { detections: EnrichedDetection[] }) {
+type LocationGroup = {
+  key: string;
+  representative: EnrichedDetection;
+  records: EnrichedDetection[];
+  count: number;
+  lat: number;
+  lon: number;
+};
+
+function groupByLocation(detections: EnrichedDetection[]): LocationGroup[] {
+  const map = new Map<string, LocationGroup>();
+  for (const d of detections) {
+    const k = gridKey(d.latitude, d.longitude, 2);
+    const existing = map.get(k);
+    if (!existing) {
+      map.set(k, {
+        key: k,
+        representative: d,
+        records: [d],
+        count: 1,
+        lat: d.latitude,
+        lon: d.longitude,
+      });
+      continue;
+    }
+    existing.records.push(d);
+    existing.count += 1;
+    // Representative: highest persistence, then latest time, then highest FRP
+    const r = existing.representative;
+    const dTime = `${d.acq_date} ${d.acq_time}`;
+    const rTime = `${r.acq_date} ${r.acq_time}`;
+    const better =
+      d.classification.persistenceDays > r.classification.persistenceDays ||
+      (d.classification.persistenceDays === r.classification.persistenceDays && dTime > rTime) ||
+      (d.classification.persistenceDays === r.classification.persistenceDays && dTime === rTime && d.frp > r.frp);
+    if (better) {
+      existing.representative = d;
+      existing.lat = d.latitude;
+      existing.lon = d.longitude;
+    }
+  }
+  return Array.from(map.values());
+}
+
+function FitBounds({ points }: { points: LocationGroup[] }) {
   const map = useMap();
   useEffect(() => {
-    if (!detections.length) return;
-    const lats = detections.map((d) => d.latitude);
-    const lons = detections.map((d) => d.longitude);
+    if (!points.length) return;
+    const lats = points.map((d) => d.lat);
+    const lons = points.map((d) => d.lon);
     const minLat = Math.min(...lats);
     const maxLat = Math.max(...lats);
     const minLon = Math.min(...lons);
@@ -32,8 +77,8 @@ function FitBounds({ detections }: { detections: EnrichedDetection[] }) {
     // Tight clusters (same facility/area) need more zoom so points don't look like one dot.
     const maxZoom = span < 0.05 ? 14 : span < 0.2 ? 12 : span < 1 ? 10 : span < 5 ? 8 : 6;
 
-    if (detections.length === 1 || span < 0.0005) {
-      map.setView([detections[0].latitude, detections[0].longitude], Math.max(10, maxZoom));
+    if (points.length === 1 || span < 0.0005) {
+      map.setView([points[0].lat, points[0].lon], Math.max(10, maxZoom));
       return;
     }
     map.fitBounds(
@@ -43,45 +88,45 @@ function FitBounds({ detections }: { detections: EnrichedDetection[] }) {
       ],
       { padding: [30, 30], maxZoom }
     );
-  }, [detections, map]);
+  }, [points, map]);
   return null;
 }
 
 function FlyToSelected({
-  selected,
-  detections,
+  selectedGroup,
+  points,
 }: {
-  selected: EnrichedDetection | null;
-  detections: EnrichedDetection[];
+  selectedGroup: LocationGroup | null;
+  points: LocationGroup[];
 }) {
   const map = useMap();
-  const lastDetectionsRef = useRef<EnrichedDetection[] | null>(null);
+  const lastPointsRef = useRef<LocationGroup[] | null>(null);
   const lastIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    const detectionsChanged = lastDetectionsRef.current !== detections;
-    lastDetectionsRef.current = detections;
+    const pointsChanged = lastPointsRef.current !== points;
+    lastPointsRef.current = points;
 
-    if (!selected) {
+    if (!selectedGroup) {
       lastIdRef.current = null;
       return;
     }
 
-    const idChanged = lastIdRef.current !== selected.id;
-    lastIdRef.current = selected.id;
+    const idChanged = lastIdRef.current !== selectedGroup.key;
+    lastIdRef.current = selectedGroup.key;
 
     // If detections changed (filter/data refresh), let FitBounds handle the view.
     // Only fly/pan when the user explicitly selects a different point.
-    if (detectionsChanged) return;
+    if (pointsChanged) return;
     if (!idChanged) return;
 
     const currentZoom = map.getZoom();
     if (currentZoom < 7) {
-      map.flyTo([selected.latitude, selected.longitude], 9, { duration: 0.6 });
+      map.flyTo([selectedGroup.lat, selectedGroup.lon], 9, { duration: 0.6 });
     } else {
-      map.panTo([selected.latitude, selected.longitude], { animate: true, duration: 0.4 });
+      map.panTo([selectedGroup.lat, selectedGroup.lon], { animate: true, duration: 0.4 });
     }
-  }, [selected?.id, selected, detections, map]);
+  }, [selectedGroup?.key, selectedGroup, points, map]);
   return null;
 }
 
@@ -108,13 +153,18 @@ function SizeFixer() {
 }
 
 export default function FireMap({ detections, selectedId, onSelect }: Props) {
-  const selected = useMemo(
-    () => detections.find((d) => d.id === selectedId) || null,
-    [detections, selectedId]
-  );
+  const groups = useMemo(() => groupByLocation(detections), [detections]);
 
-  // Render all detections (canvas renderer handles this well)
-  const visible = detections;
+  const selectedGroup = useMemo(() => {
+    if (!selectedId) return null;
+    // selectedId is a detection id; find the group containing it
+    for (const g of groups) {
+      if (g.representative.id === selectedId) return g;
+      if (g.records.some((r) => r.id === selectedId)) return g;
+    }
+    // fallback: no match in current filtered view
+    return null;
+  }, [groups, selectedId]);
 
   return (
     <div className="map-wrap">
@@ -130,17 +180,18 @@ export default function FireMap({ detections, selectedId, onSelect }: Props) {
           url="https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}"
         />
         <SizeFixer />
-        <FitBounds detections={visible} />
-        <FlyToSelected selected={selected} detections={visible} />
-        {visible.map((d) => {
+        <FitBounds points={groups} />
+        <FlyToSelected selectedGroup={selectedGroup} points={groups} />
+        {groups.map((g) => {
+          const d = g.representative;
           const meta = CATEGORY_META[d.classification.key];
-          const isSelected = d.id === selectedId;
-          const base = visible.length <= 50 ? 5 : 4;
+          const isSelected = selectedGroup?.key === g.key;
+          const base = groups.length <= 50 ? 5 : 4;
           const radius = isSelected ? 9 : Math.max(base, Math.min(10, base - 1 + d.frp / 15));
           return (
             <CircleMarker
-              key={d.id}
-              center={[d.latitude, d.longitude]}
+              key={g.key}
+              center={[g.lat, g.lon]}
               radius={radius}
               pathOptions={{
                 color: isSelected ? "#FFFFFF" : meta.color,
@@ -166,6 +217,11 @@ export default function FireMap({ detections, selectedId, onSelect }: Props) {
                   <div style={{ fontSize: 12, color: "#444" }}>
                     {d.acq_date} {d.acq_time.slice(0, 2)}:{d.acq_time.slice(2, 4)} UTC
                   </div>
+                  {g.count > 1 && (
+                    <div style={{ fontSize: 11, color: "#666", marginTop: 6 }}>
+                      {g.count} detection records at this location
+                    </div>
+                  )}
                 </div>
               </Popup>
             </CircleMarker>

@@ -421,15 +421,80 @@ export default function Dashboard() {
     };
   }, [selected]);
 
-  const stats = useMemo(() => {
-    const byCat = summarizeByCategory(filtered);
-    const highConfidence = filtered.filter((d) => d.classification.confidence === "high").length;
-    const persistent = filtered.filter((d) => d.classification.persistenceDays >= 2).length;
-    const industrial = filtered.filter((d) => ["industrial_persistent", "gas_flare", "mining_heat"].includes(d.classification.key)).length;
-    return { byCat, highConfidence, persistent, industrial };
+  const filteredLocationGroups = useMemo(() => {
+    const map = new Map<string, EnrichedDetection>();
+    for (const d of filtered) {
+      const k = gridKey(d.latitude, d.longitude, 2);
+      const existing = map.get(k);
+      if (!existing) {
+        map.set(k, d);
+        continue;
+      }
+      const dTime = `${d.acq_date} ${d.acq_time}`;
+      const rTime = `${existing.acq_date} ${existing.acq_time}`;
+      const better =
+        d.classification.persistenceDays > existing.classification.persistenceDays ||
+        (d.classification.persistenceDays === existing.classification.persistenceDays && dTime > rTime) ||
+        (d.classification.persistenceDays === existing.classification.persistenceDays && dTime === rTime && d.frp > existing.frp);
+      if (better) map.set(k, d);
+    }
+    return Array.from(map.values());
   }, [filtered]);
+  const filteredLocations = filteredLocationGroups.length;
 
-  const allCounts = useMemo(() => summarizeByCategory(detections), [detections]);
+  const stats = useMemo(() => {
+    const byCat: Record<string, number> = {};
+    let highConfidence = 0;
+    let persistent = 0;
+    let industrial = 0;
+    for (const d of filteredLocationGroups) {
+      const k = d.classification.key;
+      byCat[k] = (byCat[k] || 0) + 1;
+      if (d.classification.confidence === "high") highConfidence++;
+      if (d.classification.persistenceDays >= 2) persistent++;
+      if (["industrial_persistent", "gas_flare", "mining_heat"].includes(k)) industrial++;
+    }
+    return { byCat, highConfidence, persistent, industrial };
+  }, [filteredLocationGroups]);
+
+  const allRecordCounts = useMemo(() => summarizeByCategory(detections), [detections]);
+
+  // Group detections by location (same grid cell) and use a representative record.
+  // This keeps counts in sync with the map, which renders one marker per location.
+  const locationGroupsAll = useMemo(() => {
+    const map = new Map<string, EnrichedDetection & { _recordCount: number }>();
+    for (const d of detections) {
+      const k = gridKey(d.latitude, d.longitude, 2);
+      const existing = map.get(k);
+      if (!existing) {
+        map.set(k, Object.assign({ _recordCount: 1 }, d));
+        continue;
+      }
+      existing._recordCount += 1;
+      const dTime = `${d.acq_date} ${d.acq_time}`;
+      const rTime = `${existing.acq_date} ${existing.acq_time}`;
+      const better =
+        d.classification.persistenceDays > existing.classification.persistenceDays ||
+        (d.classification.persistenceDays === existing.classification.persistenceDays && dTime > rTime) ||
+        (d.classification.persistenceDays === existing.classification.persistenceDays && dTime === rTime && d.frp > existing.frp);
+      if (better) {
+        const count = existing._recordCount;
+        const next = Object.assign({ _recordCount: count }, d);
+        map.set(k, next);
+      }
+    }
+    return Array.from(map.values());
+  }, [detections]);
+
+  const allCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const d of locationGroupsAll) {
+      counts[d.classification.key] = (counts[d.classification.key] || 0) + 1;
+    }
+    return counts;
+  }, [locationGroupsAll]);
+
+  const allLocationsTotal = locationGroupsAll.length;
 
   const watchlistAll = useMemo(() => topPersistent(filtered, 999999), [filtered]);
 
@@ -691,24 +756,24 @@ export default function Dashboard() {
           {/* Stats */}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 30, marginBottom: 40 }} className="stats-grid">
             <div style={{ borderTop: "1px solid #636363", paddingTop: 20 }}>
-              <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 14 }}>DETECTIONS IN VIEW</p>
-              <div className="stat-value">{loading ? "..." : filtered.length}</div>
-              <p className="t-body" style={{ color: "#767676", marginTop: 10, fontSize: 14 }}>real satellite records</p>
+              <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 14 }}>LOCATIONS IN VIEW</p>
+              <div className="stat-value">{loading ? "..." : filteredLocations.toLocaleString()}</div>
+              <p className="t-body" style={{ color: "#767676", marginTop: 10, fontSize: 14 }}>{loading ? "real satellite records" : `${filtered.length.toLocaleString()} detection records`}</p>
             </div>
             <div style={{ borderTop: "1px solid #636363", paddingTop: 20 }}>
               <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 14 }}>STRONG EVIDENCE</p>
-              <div className="stat-value">{loading ? "..." : stats.highConfidence}</div>
-              <p className="t-body" style={{ color: "#767676", marginTop: 10, fontSize: 14 }}>high evidence score matches</p>
+              <div className="stat-value">{loading ? "..." : stats.highConfidence.toLocaleString()}</div>
+              <p className="t-body" style={{ color: "#767676", marginTop: 10, fontSize: 14 }}>high evidence locations</p>
             </div>
             <div style={{ borderTop: "1px solid #636363", paddingTop: 20 }}>
               <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 14 }}>REPEATING SOURCES</p>
-              <div className="stat-value">{loading ? "..." : stats.persistent}</div>
-              <p className="t-body" style={{ color: "#767676", marginTop: 10, fontSize: 14 }}>seen on more than one day in this window</p>
+              <div className="stat-value">{loading ? "..." : stats.persistent.toLocaleString()}</div>
+              <p className="t-body" style={{ color: "#767676", marginTop: 10, fontSize: 14 }}>locations seen on more than one day</p>
             </div>
             <div style={{ borderTop: "1px solid #636363", paddingTop: 20 }}>
               <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 14 }}>INDUSTRIAL/MINING</p>
-              <div className="stat-value">{loading ? "..." : stats.industrial}</div>
-              <p className="t-body" style={{ color: "#767676", marginTop: 10, fontSize: 14 }}>persistent or industrial signals</p>
+              <div className="stat-value">{loading ? "..." : stats.industrial.toLocaleString()}</div>
+              <p className="t-body" style={{ color: "#767676", marginTop: 10, fontSize: 14 }}>persistent/industrial locations</p>
             </div>
           </div>
 
@@ -737,9 +802,9 @@ export default function Dashboard() {
           </div>
 
           {/* Category legend / filter */}
-          <div style={{ marginBottom: 24 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", gap: 16, alignItems: "flex-end", flexWrap: "wrap", marginBottom: 14 }}>
-              <p className="t-label" style={{ color: "#AAAAAA", margin: 0 }}>SOURCE TYPES IN THIS DATA (CLICK TO FILTER)</p>
+            <div style={{ marginBottom: 24 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 16, alignItems: "flex-end", flexWrap: "wrap", marginBottom: 14 }}>
+                <p className="t-label" style={{ color: "#AAAAAA", margin: 0 }}>SOURCE TYPES IN THIS DATA (CLICK TO FILTER) — LOCATION COUNTS</p>
               <button
                 onClick={() => setFilters(DEFAULT_FILTERS)}
                 className="btn-text"
@@ -764,10 +829,11 @@ export default function Dashboard() {
                   letterSpacing: "0.04em",
                   cursor: "pointer",
                 }}
+                title={`All source types (${allLocationsTotal.toLocaleString()} locations, ${detections.length.toLocaleString()} detection records)`}
               >
                 <span style={{ width: 8, height: 8, borderRadius: 999, background: "#EFEFEF", display: "inline-block" }} />
                 All
-                <span style={{ color: "#AAAAAA" }}>{detections.length}</span>
+                <span style={{ color: "#AAAAAA" }}>{allLocationsTotal.toLocaleString()}</span>
               </button>
               {CATEGORY_ORDER.filter((k) => (allCounts[k] || 0) > 0).map((k) => {
                 const active = filters.category === k;
@@ -789,11 +855,11 @@ export default function Dashboard() {
                       letterSpacing: "0.02em",
                       cursor: "pointer",
                     }}
-                    title={CATEGORY_META[k].description}
+                    title={`${CATEGORY_META[k].description} (${count.toLocaleString()} locations, ${(allRecordCounts[k] || 0).toLocaleString()} detection records)`}
                   >
                     <span style={{ width: 8, height: 8, borderRadius: 999, background: CATEGORY_META[k].color, display: "inline-block" }} />
                     {CATEGORY_META[k].shortLabel}
-                    <span style={{ color: "#AAAAAA" }}>{count}</span>
+                    <span style={{ color: "#AAAAAA" }}>{count.toLocaleString()}</span>
                   </button>
                 );
               })}
@@ -820,7 +886,7 @@ export default function Dashboard() {
                 <FireMap detections={filtered} selectedId={selected?.id || null} onSelect={onSelect} />
               )}
               <p className="t-body" style={{ color: "#767676", marginTop: 14, fontSize: 13 }}>
-                Showing {filtered.length} real detections on the map. Click a point for evidence.
+                Showing {filteredLocations.toLocaleString()} locations ({filtered.length.toLocaleString()} detection records) on the map. Repeated detections at the same location are grouped into one marker. Click a point for evidence.
               </p>
             </div>
 
@@ -1335,7 +1401,7 @@ export default function Dashboard() {
                 })}
               </div>
               <p className="t-body" style={{ color: "#767676", marginTop: 18, fontSize: 14 }}>
-                Counts are based on real FIRMS records currently loaded in the console.
+                Counts show unique locations (grouped by ~1km grid cell) based on real FIRMS records currently loaded in the console.
               </p>
             </div>
           </div>
