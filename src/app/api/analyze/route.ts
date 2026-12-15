@@ -212,6 +212,7 @@ async function listHostedModelIds(apiKey: string): Promise<string[]> {
     const resp = await fetch("https://api.prod.adaptionlabs.ai/api/v1/models?type=hosted", {
       headers: { Authorization: `Bearer ${apiKey}` },
       cache: "no-store",
+      signal: AbortSignal.timeout(4000),
     });
     if (!resp.ok) return [];
     const data: unknown = await resp.json();
@@ -235,7 +236,7 @@ async function callAdaption(
   userPayload: unknown
 ): Promise<AdaptionCallResult> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 25000);
+  const timeout = setTimeout(() => controller.abort(), 8000);
   try {
     const resp = await fetch("https://api.prod.adaptionlabs.ai/api/v1/responses", {
       method: "POST",
