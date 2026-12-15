@@ -89,7 +89,7 @@ export type ContextApiResponse = {
 
 export type AiAnalysis = {
   ok: boolean;
-  provider: "adaption";
+  provider: "rule-based" | "adaption";
   model?: string;
   source_type: ClassificationKey;
   label: string;

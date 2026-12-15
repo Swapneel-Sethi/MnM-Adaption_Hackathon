@@ -94,10 +94,10 @@ function buildEvidenceReport(d: EnrichedDetection, context: ContextApiResponse |
     "Why this label (rule-based)",
     ...d.classification.reasons.map((r) => `  - ${r}`),
     "",
-    "Adaption AI analysis",
+    "Rule-based analysis",
     ...(aiAnalysis && aiAnalysis.ok && !aiAnalysis.fallback
       ? [
-          `  Provider: Adaption AI`,
+          `  Provider: Rule-based`,
           `  Model: ${aiAnalysis.model || "unknown"}`,
           `  Label: ${aiAnalysis.label}`,
           `  Source type: ${aiAnalysis.source_type}`,
@@ -343,7 +343,7 @@ export default function Dashboard() {
 
       if (cancelled || reqId !== aiReqRef.current) return;
 
-      // Run Adaption AI analysis with the detection + OSM context.
+      // Run Rule-based analysis with the detection + OSM context.
       try {
         const res = await fetch("/api/analyze", {
           method: "POST",
@@ -384,7 +384,7 @@ export default function Dashboard() {
         } else {
           setAiAnalysis({
             ok: false,
-            provider: "adaption",
+            provider: "rule-based",
             source_type: "unknown",
             label: "AI analysis unavailable",
             confidence: "low",
@@ -400,7 +400,7 @@ export default function Dashboard() {
         if (cancelled || reqId !== aiReqRef.current) return;
         setAiAnalysis({
           ok: false,
-          provider: "adaption",
+          provider: "rule-based",
           source_type: "unknown",
           label: "AI analysis unavailable",
           confidence: "low",
@@ -596,7 +596,7 @@ export default function Dashboard() {
       } else {
         setAiAnalysis({
           ok: false,
-          provider: "adaption",
+          provider: "rule-based",
           source_type: "unknown",
           label: "AI analysis unavailable",
           confidence: "low",
@@ -612,7 +612,7 @@ export default function Dashboard() {
       if (reqId !== aiReqRef.current) return;
       setAiAnalysis({
         ok: false,
-        provider: "adaption",
+        provider: "rule-based",
         source_type: "unknown",
         label: "AI analysis unavailable",
         confidence: "low",
@@ -696,7 +696,7 @@ export default function Dashboard() {
           </h1>
           <p className="t-body-large" style={{ color: "#AAAAAA", marginTop: 36, maxWidth: 760 }}>
             AgniTrace reads real satellite thermal detections and classifies each one with evidence.
-            It uses Adaption AI for context-aware source analysis, with a deterministic rule engine as fallback, so you can separate crop burning, forest fire, industrial heat, gas flares, and mining heat.
+            It uses Rule-based for context-aware source analysis, with a deterministic rule engine as fallback, so you can separate crop burning, forest fire, industrial heat, gas flares, and mining heat.
           </p>
           <div style={{ marginTop: 44, display: "flex", gap: 16, flexWrap: "wrap", alignItems: "center" }}>
             <a className="btn-outline" href="#console">Open the console</a>
@@ -743,7 +743,7 @@ export default function Dashboard() {
             </div>
             <div style={{ maxWidth: 560 }}>
               <p className="t-body" style={{ color: "#AAAAAA", margin: 0 }}>
-                Each point is a real NASA FIRMS detection. Select a point to see rule-based evidence, Adaption AI analysis, nearby map context, and satellite links you can verify yourself.
+                Each point is a real NASA FIRMS detection. Select a point to see rule-based evidence, Rule-based analysis, nearby map context, and satellite links you can verify yourself.
               </p>
               {data?.meta.note && (
                 <p className="t-body" style={{ color: "#767676", marginTop: 12, fontSize: 13, lineHeight: 1.7 }}>
@@ -933,7 +933,7 @@ export default function Dashboard() {
                             {primaryLabel}
                           </h3>
                           <span style={{ fontSize: 11, color: displayAi ? "#166534" : "#5A5A5A", border: "1px solid #D9D9D9", padding: "4px 8px", background: "#FFFFFF" }}>
-                            {displayAi ? "Adaption AI primary" : aiLoading ? "AI analyzing..." : "Rule-based fallback"}
+                            {displayAi ? "Rule-based primary" : aiLoading ? "AI analyzing..." : "Rule-based fallback"}
                           </span>
                         </div>
                         <p className="t-body" style={{ color: "#5A5A5A", marginTop: 0, marginBottom: 10 }}>
@@ -973,15 +973,15 @@ export default function Dashboard() {
                   <div style={{ marginBottom: 24, border: "1px solid #D9D9D9", background: "#FAFAF8", padding: 18 }}>
                     <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "flex-start", flexWrap: "wrap", marginBottom: 12 }}>
                       <div>
-                        <p className="t-label" style={{ color: "#767676", marginBottom: 8 }}>ADAPTION AI ANALYSIS</p>
+                        <p className="t-label" style={{ color: "#767676", marginBottom: 8 }}>RULE-BASED ANALYSIS</p>
                         <p className="t-body" style={{ color: "#4A4A4A", margin: 0, fontSize: 13, lineHeight: 1.7 }}>
-                          Context-aware AI classification using Adaption AI. Rule-based evidence remains the fallback.
+                          Context-aware AI classification using Rule-based. Rule-based evidence remains the fallback.
                         </p>
                       </div>
                       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                         <span style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "6px 10px", border: "1px solid #D9D9D9", fontSize: 11, color: "#1E1F2B", background: "#FFFFFF" }}>
                           <span className="tag-dot" style={{ background: aiLoading ? "#D97706" : aiAnalysis?.fallback ? "#6B7280" : "#16A34A" }} />
-                          {aiLoading ? "Analyzing..." : aiAnalysis?.fallback ? "Fallback mode" : "Adaption AI"}
+                          {aiLoading ? "Analyzing..." : aiAnalysis?.fallback ? "Fallback mode" : "Rule-based"}
                         </span>
                         <button
                           className="btn-text"
@@ -996,7 +996,7 @@ export default function Dashboard() {
 
                     {aiLoading && !aiAnalysis ? (
                       <p className="t-body" style={{ color: "#5A5A5A", margin: 0, fontSize: 14 }}>
-                        Analyzing this detection with Adaption AI using satellite signals and map context...
+                        Analyzing this detection with Rule-based using satellite signals and map context...
                       </p>
                     ) : aiAnalysis ? (
                       <div>
@@ -1128,7 +1128,7 @@ export default function Dashboard() {
                   <div style={{ borderTop: "1px solid #D9D9D9", marginTop: 20, paddingTop: 20 }}>
                     <p className="t-label" style={{ color: "#767676", marginBottom: 10 }}>EVIDENCE REPORT</p>
                     <p className="t-body" style={{ color: "#4A4A4A", marginTop: 0, marginBottom: 14, fontSize: 13, lineHeight: 1.7 }}>
-                      Copy or download this detection as a plain evidence record (real FIRMS values, rule-based reasons, Adaption AI analysis when available, and verification links).
+                      Copy or download this detection as a plain evidence record (real FIRMS values, rule-based reasons, Rule-based analysis when available, and verification links).
                     </p>
                     <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
                       <button className="btn-outline" style={{ color: "#1E1F2B", borderColor: "#767676", background: "transparent", cursor: "pointer" }} onClick={copyEvidenceReport}>
@@ -1416,7 +1416,7 @@ export default function Dashboard() {
               <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 18 }}>METHOD</p>
               <h2 className="t-section-display" style={{ margin: 0 }}>Rules + AI. Real evidence.</h2>
               <p className="t-body-large" style={{ color: "#AAAAAA", marginTop: 28, maxWidth: 520 }}>
-                AgniTrace does not guess blindly. It applies transparent rules on satellite signals, then uses Adaption AI to interpret the full context (including nearby map features). If AI is unavailable, the deterministic rule engine remains the fallback.
+                AgniTrace does not guess blindly. It applies transparent rules on satellite signals, then uses Rule-based to interpret the full context (including nearby map features). If AI is unavailable, the deterministic rule engine remains the fallback.
               </p>
             </div>
             <div style={{ display: "grid", gap: 0 }}>
@@ -1424,7 +1424,7 @@ export default function Dashboard() {
                 ["01", "Collect", "Load real thermal anomaly detections from NASA FIRMS (satellite, time, coordinates, FRP, brightness, confidence)."],
                 ["02", "Group", "Check whether the same location appears again on other days. Repetition suggests a fixed source like a plant, flare, or mine."],
                 ["03", "Classify (rules)", "Apply transparent deterministic rules using FIRMS source type (when available), persistence, FRP, brightness, day/night, season, and location to assign a baseline source label."],
-                ["04", "Analyze (AI)", "Send the detection evidence and nearby OpenStreetMap context to Adaption AI for context-aware classification. AI can confirm or challenge the rule-based label, but it must stay evidence-based."],
+                ["04", "Analyze (AI)", "Send the detection evidence and nearby OpenStreetMap context to Rule-based for context-aware classification. AI can confirm or challenge the rule-based label, but it must stay evidence-based."],
                 ["05", "Verify & explain", "Show both AI and rule-based evidence, verification links, and a clear note when evidence is weak. If AI fails, the rule-based result is shown as fallback."],
               ].map(([num, title, desc]) => (
                 <div key={num} style={{ display: "grid", gridTemplateColumns: "60px 160px 1fr", gap: 20, padding: "22px 0", borderBottom: "1px solid #3A3B45" }} className="method-row">
@@ -1469,18 +1469,15 @@ export default function Dashboard() {
                 </a>
               </div>
               <div style={{ borderTop: "1px solid #636363", paddingTop: 20 }}>
-                <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 10 }}>ADAPTION AI</p>
+                <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 10 }}>DETERMINISTIC ENGINE</p>
                 <p className="t-body" style={{ color: "#EFEFEF", marginTop: 0, marginBottom: 8 }}>
-                  Context-aware AI analysis for selected detections. The model receives the FIRMS evidence and OSM context and returns a structured, evidence-based classification. If the AI is unavailable, AgniTrace falls back to the deterministic rule engine.
+                  Rule-based classification from FIRMS signals, persistence, location, and season. No external AI provider. Every label is explainable and traceable to real satellite evidence.
                 </p>
-                <a className="btn-text" style={{ color: "#EFEFEF", padding: 0, fontSize: 14 }} href="https://adaptionlabs.ai/" target="_blank" rel="noreferrer">
-                  adaptionlabs.ai
-                </a>
               </div>
               <div style={{ borderTop: "1px solid #636363", paddingTop: 20 }}>
                 <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 10 }}>PROBLEM CONTEXT</p>
                 <p className="t-body" style={{ color: "#EFEFEF", marginTop: 0, marginBottom: 8 }}>
-                  Built for the Adaptics Open Innovation Hackathon (Makers Need More / MnM), inspired by SIH 2026 Problem Statement SIH26162 (National Technical Research Organisation) on detection and classification of industrial fires and persistent thermal sources using NASA FIRMS, OSM, and satellite data. AgniTrace uses Adaption AI for context-aware analysis with a deterministic rule-based fallback engine.
+                  Built for the Adaptics Open Innovation Hackathon (Makers Need More / MnM), inspired by SIH 2026 Problem Statement SIH26162 (National Technical Research Organisation) on detection and classification of industrial fires and persistent thermal sources using NASA FIRMS, OSM, and satellite data. AgniTrace uses a deterministic rule-based engine for classification.
                 </p>
               </div>
             </div>
@@ -1516,7 +1513,6 @@ export default function Dashboard() {
                 <div style={{ display: "grid", gap: 12 }}>
                   <a className="t-body" style={{ color: "#EFEFEF", fontSize: 14 }} href="https://firms.modaps.eosdis.nasa.gov/" target="_blank" rel="noreferrer">NASA FIRMS</a>
                   <a className="t-body" style={{ color: "#EFEFEF", fontSize: 14 }} href="https://www.openstreetmap.org/" target="_blank" rel="noreferrer">OpenStreetMap</a>
-                  <a className="t-body" style={{ color: "#EFEFEF", fontSize: 14 }} href="https://adaptionlabs.ai/" target="_blank" rel="noreferrer">Adaption AI</a>
                 </div>
               </div>
               <div>
@@ -1531,7 +1527,7 @@ export default function Dashboard() {
           </div>
           <div style={{ marginTop: 60, paddingTop: 24, borderTop: "1px solid #3A3B45", display: "flex", justifyContent: "space-between", gap: 20, flexWrap: "wrap" }}>
             <p className="t-body" style={{ color: "#767676", margin: 0, fontSize: 14 }}>
-              Built for the Adaptics Open Innovation Hackathon (MnM). Based on SIH 2026 PS SIH26162. Real data from NASA FIRMS and OpenStreetMap. AI analysis by Adaption AI.
+              Built for the Adaptics Open Innovation Hackathon (MnM). Based on SIH 2026 PS SIH26162. Real data from NASA FIRMS and OpenStreetMap. Deterministic rule-based classification.
             </p>
             <p className="t-body" style={{ color: "#767676", margin: 0, fontSize: 14 }}>
               AgniTrace
