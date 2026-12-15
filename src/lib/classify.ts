@@ -141,15 +141,13 @@ export function classifyDetection(
         score += 2;
       }
       reasons.push("Gas flare is possible, but confirm with map/satellite context because other fixed industrial sources can look similar.");
-    } else if (miningBelt) {
+    } else if (miningBelt && persistenceDays >= 2) {
       key = "mining_heat";
       score = 64;
       reasons.push("FIRMS source type is 'other static land source' (type 2).");
       reasons.push("Location falls in a known mining belt (central/eastern India), which raises the chance of mining related heat.");
-      if (persistenceDays >= 2) {
-        reasons.push(`Detected on ${persistenceDays} different days at the same location.`);
-        score += 6;
-      }
+      reasons.push(`Detected on ${persistenceDays} different days at the same location.`);
+      score += 6;
       reasons.push(`FRP ${frp.toFixed(1)} MW, brightness ${bright.toFixed(1)} K.`);
       reasons.push("Confirm with nearby map context because industrial plants and kilns can also appear in this region.");
     } else if (persistenceDays >= 2) {
