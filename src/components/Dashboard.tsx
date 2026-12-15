@@ -9,7 +9,7 @@ import type {
   ClassificationKey,
 } from "@/lib/types";
 import { CATEGORY_META, CATEGORY_ORDER } from "@/lib/constants";
-import { formatCoord } from "@/lib/geo";
+import { formatCoord, gridKey } from "@/lib/geo";
 import { summarizeByCategory, topPersistent } from "@/lib/classify";
 
 const FireMap = dynamic(() => import("./FireMap"), {
@@ -42,6 +42,14 @@ function formatAcq(date: string, time: string): string {
   return `${date} ${t.slice(0, 2)}:${t.slice(2, 4)} UTC`;
 }
 
+function parseAcqMs(date: string, time: string): number {
+  const t = (time || "0000").padStart(4, "0");
+  const hh = t.slice(0, 2);
+  const mm = t.slice(2, 4);
+  const ms = Date.parse(`${date}T${hh}:${mm}:00Z`);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
 function googleMapsUrl(lat: number, lon: number): string {
   return `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`;
 }
@@ -52,6 +60,50 @@ function googleSatelliteUrl(lat: number, lon: number): string {
 
 function googleEarthUrl(lat: number, lon: number): string {
   return `https://earth.google.com/web/search/${lat},${lon}`;
+}
+
+function buildEvidenceReport(d: EnrichedDetection, context: ContextApiResponse | null): string {
+  const lines = [
+    "AgniTrace Evidence Report",
+    "========================",
+    `Generated: ${new Date().toISOString()}`,
+    "",
+    "Classification",
+    `  Label: ${d.classification.label}`,
+    `  Key: ${d.classification.key}`,
+    `  Confidence: ${d.classification.confidence} (${d.classification.score}/100)`,
+    `  Persistence: ${d.classification.persistenceDays} day(s) in selected window`,
+    `  Season: ${d.classification.season}`,
+    "",
+    "Satellite record (NASA FIRMS)",
+    `  Source: ${d.source}`,
+    `  Satellite: ${d.satellite}`,
+    `  Instrument: ${d.instrument}`,
+    `  Detected: ${formatAcq(d.acq_date, d.acq_time)}`,
+    `  Coordinates: ${formatCoord(d.latitude, d.longitude)}`,
+    `  Latitude: ${d.latitude}`,
+    `  Longitude: ${d.longitude}`,
+    `  FRP: ${d.frp} MW`,
+    `  Brightness: ${d.brightness} K`,
+    `  Day/Night: ${d.daynight === "D" ? "Day" : d.daynight === "N" ? "Night" : d.daynight}`,
+    `  FIRMS confidence: ${confidenceLabel(d.confidence)}`,
+    "",
+    "Why this label",
+    ...d.classification.reasons.map((r) => `  - ${r}`),
+    "",
+    "Map context (OpenStreetMap)",
+    `  ${context?.landContext || "Not loaded"}`,
+    ...(context?.placeName ? [`  Place: ${context.placeName}`] : []),
+    ...(context?.nearbyFeatures && context.nearbyFeatures.length > 0 ? ["  Nearby features:", ...context.nearbyFeatures.slice(0, 8).map((f) => `  - ${f.name} (${f.category}, ${f.distanceKm.toFixed(2)} km)`)] : []),
+    "",
+    "Verification links",
+    `  Google Maps: ${googleMapsUrl(d.latitude, d.longitude)}`,
+    `  Satellite view: ${googleSatelliteUrl(d.latitude, d.longitude)}`,
+    `  Google Earth: ${googleEarthUrl(d.latitude, d.longitude)}`,
+    "",
+    "Note: Classification is evidence based. Verify on map/satellite before action.",
+  ];
+  return lines.join("\n");
 }
 
 function confidenceLabel(c: string): string {
@@ -71,6 +123,10 @@ export default function Dashboard() {
   const [contextLoading, setContextLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const loadInFlight = useRef(false);
+  const prevIdsRef = useRef<Set<string>>(new Set());
+  const [newSinceRefresh, setNewSinceRefresh] = useState<number>(0);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
+  const [reportCopied, setReportCopied] = useState(false);
 
   const load = async (isRefresh = false) => {
     if (loadInFlight.current) return;
@@ -118,6 +174,16 @@ export default function Dashboard() {
           detections: all,
           meta: { ...baseMeta, count: all.length, total: all.length, hasMore: false },
         };
+        const newIds = new Set(merged.detections.map((d) => d.id));
+        if (prevIdsRef.current.size > 0) {
+          let delta = 0;
+          newIds.forEach((id) => { if (!prevIdsRef.current.has(id)) delta += 1; });
+          setNewSinceRefresh(delta);
+        } else {
+          setNewSinceRefresh(0);
+        }
+        prevIdsRef.current = newIds;
+        setLastUpdatedAt(new Date().toISOString());
         setData(merged);
         if (merged.detections.length > 0) {
           setSelectedId((prev) => prev && merged.detections.some((d) => d.id === prev) ? prev : merged.detections[0].id);
@@ -131,6 +197,18 @@ export default function Dashboard() {
       const res2 = await fetch(`/data/firms_india_enriched.json?_=${Date.now()}`, { cache: "no-store" });
       if (!res2.ok) throw new Error(`HTTP ${res2.status}`);
       const json2 = (await res2.json()) as FiresApiResponse;
+      {
+        const newIds = new Set(json2.detections.map((d) => d.id));
+        if (prevIdsRef.current.size > 0) {
+          let delta = 0;
+          newIds.forEach((id) => { if (!prevIdsRef.current.has(id)) delta += 1; });
+          setNewSinceRefresh(delta);
+        } else {
+          setNewSinceRefresh(0);
+        }
+        prevIdsRef.current = newIds;
+        setLastUpdatedAt(new Date().toISOString());
+      }
       setData(json2);
       if (json2.detections.length > 0) {
         setSelectedId((prev) => prev && json2.detections.some((d) => d.id === prev) ? prev : json2.detections[0].id);
@@ -143,6 +221,18 @@ export default function Dashboard() {
         const res2 = await fetch(`/data/firms_india_enriched.json?_=${Date.now()}`, { cache: "no-store" });
         if (!res2.ok) throw new Error(`HTTP ${res2.status}`);
         const json2 = (await res2.json()) as FiresApiResponse;
+        {
+          const newIds = new Set(json2.detections.map((d) => d.id));
+          if (prevIdsRef.current.size > 0) {
+            let delta = 0;
+            newIds.forEach((id) => { if (!prevIdsRef.current.has(id)) delta += 1; });
+            setNewSinceRefresh(delta);
+          } else {
+            setNewSinceRefresh(0);
+          }
+          prevIdsRef.current = newIds;
+          setLastUpdatedAt(new Date().toISOString());
+        }
         setData(json2);
         if (json2.detections.length > 0) {
           setSelectedId((prev) => prev && json2.detections.some((d) => d.id === prev) ? prev : json2.detections[0].id);
@@ -230,12 +320,91 @@ export default function Dashboard() {
 
   const watchlist = useMemo(() => topPersistent(filtered, 10), [filtered]);
 
+  const feedInsights = useMemo(() => {
+    let latestMs = 0;
+    for (const d of filtered) {
+      const ms = parseAcqMs(d.acq_date, d.acq_time);
+      if (ms > latestMs) latestMs = ms;
+    }
+    const cutoff = latestMs > 0 ? latestMs - 24 * 60 * 60 * 1000 : 0;
+    let last24h = 0;
+    for (const d of filtered) {
+      const ms = parseAcqMs(d.acq_date, d.acq_time);
+      if (ms >= cutoff && latestMs > 0) last24h += 1;
+    }
+    const latestLabel = latestMs > 0 ? new Date(latestMs).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "N/A";
+    return { latestMs, last24h, latestLabel };
+  }, [filtered]);
+
+  const priorityQueue = useMemo(() => {
+    const score = (d: EnrichedDetection) => {
+      let s = 0;
+      s += Math.min(10, d.classification.persistenceDays) * 6;
+      s += Math.min(30, d.frp) * 0.8;
+      if (["industrial_persistent", "gas_flare", "mining_heat", "waste_burning"].includes(d.classification.key)) s += 18;
+      if (d.classification.key === "offshore") s += 12;
+      if (d.classification.key === "unknown") s += 6;
+      if (d.classification.confidence === "high") s += 8;
+      else if (d.classification.confidence === "medium") s += 4;
+      if (d.daynight === "N") s += 2;
+      return s;
+    };
+    const candidates = filtered.filter((d) => d.classification.persistenceDays >= 2 || ["industrial_persistent","gas_flare","mining_heat","waste_burning","offshore"].includes(d.classification.key));
+    const ranked = [...candidates].sort((a, b) => score(b) - score(a) || b.frp - a.frp);
+    const seen = new Set<string>();
+    const out: EnrichedDetection[] = [];
+    for (const d of ranked) {
+      const k = gridKey(d.latitude, d.longitude, 2);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push(d);
+      if (out.length >= 8) break;
+    }
+    return out;
+  }, [filtered]);
+
   const onSelect = (d: EnrichedDetection) => {
     setSelectedId(d.id);
     const el = document.getElementById("evidence-panel");
     if (el && window.innerWidth < 1100) {
       el.scrollIntoView({ behavior: "smooth", block: "start" });
     }
+  };
+
+  const copyEvidenceReport = async () => {
+    if (!selected) return;
+    const text = buildEvidenceReport(selected, context);
+    try {
+      await navigator.clipboard.writeText(text);
+      setReportCopied(true);
+      setTimeout(() => setReportCopied(false), 1800);
+    } catch {
+      // fallback
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.left = "-9999px";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+      setReportCopied(true);
+      setTimeout(() => setReportCopied(false), 1800);
+    }
+  };
+
+  const downloadEvidenceReport = () => {
+    if (!selected) return;
+    const text = buildEvidenceReport(selected, context);
+    const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `agnitrace-evidence-${selected.id}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -251,6 +420,7 @@ export default function Dashboard() {
           </div>
           <nav style={{ display: "flex", gap: 28, alignItems: "center", flexWrap: "wrap" }}>
             <a className="t-nav" href="#console" style={{ color: "#EFEFEF", fontSize: "1rem" }}>Console</a>
+            <a className="t-nav" href="#priority" style={{ color: "#EFEFEF", fontSize: "1rem" }}>Priority</a>
             <a className="t-nav" href="#watchlist" style={{ color: "#EFEFEF", fontSize: "1rem" }}>Watchlist</a>
             <a className="t-nav" href="#method" style={{ color: "#EFEFEF", fontSize: "1rem" }}>Method</a>
             <a className="t-nav" href="#sources" style={{ color: "#EFEFEF", fontSize: "1rem" }}>Sources</a>
@@ -347,6 +517,30 @@ export default function Dashboard() {
               <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 14 }}>INDUSTRIAL/MINING</p>
               <div className="stat-value">{loading ? "..." : stats.industrial}</div>
               <p className="t-body" style={{ color: "#767676", marginTop: 10, fontSize: 14 }}>persistent or industrial signals</p>
+            </div>
+          </div>
+
+          {/* Live change strip */}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 30, marginBottom: 40 }} className="stats-grid">
+            <div style={{ borderTop: "1px solid #2E2E2E", paddingTop: 16 }}>
+              <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 10 }}>LATEST DETECTION</p>
+              <div style={{ fontSize: 20, color: "#EFEFEF", lineHeight: 1.3 }}>{loading ? "..." : feedInsights.latestLabel}</div>
+              <p className="t-body" style={{ color: "#767676", marginTop: 8, fontSize: 13 }}>most recent record in this feed</p>
+            </div>
+            <div style={{ borderTop: "1px solid #2E2E2E", paddingTop: 16 }}>
+              <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 10 }}>LATEST 24H IN FEED</p>
+              <div style={{ fontSize: 28, color: "#EFEFEF", lineHeight: 1.1 }}>{loading ? "..." : feedInsights.last24h}</div>
+              <p className="t-body" style={{ color: "#767676", marginTop: 8, fontSize: 13 }}>detections in the newest 24 hour slice</p>
+            </div>
+            <div style={{ borderTop: "1px solid #2E2E2E", paddingTop: 16 }}>
+              <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 10 }}>NEW SINCE LAST REFRESH</p>
+              <div style={{ fontSize: 28, color: "#EFEFEF", lineHeight: 1.1 }}>{loading ? "..." : newSinceRefresh}</div>
+              <p className="t-body" style={{ color: "#767676", marginTop: 8, fontSize: 13 }}>new records compared to previous load</p>
+            </div>
+            <div style={{ borderTop: "1px solid #2E2E2E", paddingTop: 16 }}>
+              <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 10 }}>AUTO REFRESH</p>
+              <div style={{ fontSize: 20, color: "#EFEFEF", lineHeight: 1.3 }}>Every 5 minutes</div>
+              <p className="t-body" style={{ color: "#767676", marginTop: 8, fontSize: 13 }}>{lastUpdatedAt ? `Last updated ${new Date(lastUpdatedAt).toISOString().slice(11, 16)} UTC` : "Updates automatically"}</p>
             </div>
           </div>
 
@@ -557,9 +751,96 @@ export default function Dashboard() {
                   <p className="t-label" style={{ color: "#767676", marginTop: 14 }}>
                     OPEN THE LOCATION YOURSELF TO VERIFY THE SOURCE
                   </p>
+
+                  <div style={{ borderTop: "1px solid #D9D9D9", marginTop: 20, paddingTop: 20 }}>
+                    <p className="t-label" style={{ color: "#767676", marginBottom: 10 }}>EVIDENCE REPORT</p>
+                    <p className="t-body" style={{ color: "#4A4A4A", marginTop: 0, marginBottom: 14, fontSize: 13, lineHeight: 1.7 }}>
+                      Copy or download this detection as a plain evidence record (real FIRMS values, classification reasons, and verification links).
+                    </p>
+                    <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+                      <button className="btn-outline" style={{ color: "#1E1F2B", borderColor: "#767676", background: "transparent", cursor: "pointer" }} onClick={copyEvidenceReport}>
+                        {reportCopied ? "Copied" : "Copy evidence report"}
+                      </button>
+                      <button className="btn-outline" style={{ color: "#1E1F2B", borderColor: "#767676", background: "transparent", cursor: "pointer" }} onClick={downloadEvidenceReport}>
+                        Download report
+                      </button>
+                    </div>
+                  </div>
                 </div>
               )}
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Priority queue */}
+      <section id="priority" className="section-pad" style={{ background: "#16171B", borderBottom: "1px solid #636363" }}>
+        <div className="container-shell">
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 30, alignItems: "flex-end", flexWrap: "wrap", marginBottom: 50 }}>
+            <div>
+              <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 18 }}>PRIORITY ACTION QUEUE</p>
+              <h2 className="t-section-display" style={{ margin: 0, maxWidth: 900 }}>What needs attention first.</h2>
+            </div>
+            <p className="t-body" style={{ color: "#AAAAAA", maxWidth: 560, margin: 0 }}>
+              This list is computed from real FIRMS signals: repeating locations, higher FRP, and source types that usually need inspection (industrial, gas flare, mining, waste, offshore). It is a decision aid, not an automatic enforcement action.
+            </p>
+          </div>
+
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 920 }}>
+              <thead>
+                <tr style={{ borderBottom: "1px solid #636363" }}>
+                  {["Priority", "Location", "Classification", "Why this needs attention", "Days seen", "FRP (MW)", "Last seen", "Action"].map((h) => (
+                    <th key={h} className="t-label" style={{ color: "#AAAAAA", textAlign: "left", padding: "14px 12px 14px 0", fontWeight: 400 }}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {priorityQueue.map((d, idx) => {
+                  const reasons: string[] = [];
+                  if (d.classification.persistenceDays >= 3) reasons.push(`Repeats ${d.classification.persistenceDays} days`);
+                  else if (d.classification.persistenceDays >= 2) reasons.push("Repeats 2 days");
+                  if (d.frp >= 20) reasons.push("High FRP");
+                  else if (d.frp >= 8) reasons.push("Moderate FRP");
+                  if (["industrial_persistent", "gas_flare", "mining_heat", "waste_burning"].includes(d.classification.key)) reasons.push("Fixed source signal");
+                  if (d.classification.key === "offshore") reasons.push("Offshore heat source");
+                  if (d.classification.key === "unknown") reasons.push("Needs review");
+                  if (d.daynight === "N") reasons.push("Night detection");
+                  const why = reasons.slice(0, 3).join(" · ");
+                  return (
+                    <tr key={d.id} style={{ borderBottom: "1px solid #2E2E2E", cursor: "pointer" }} onClick={() => onSelect(d)}>
+                      <td style={{ padding: "16px 12px 16px 0", color: "#AAAAAA", fontSize: 13 }}>#{idx + 1}</td>
+                      <td style={{ padding: "16px 12px 16px 0", color: "#EFEFEF", fontSize: 14 }}>{formatCoord(d.latitude, d.longitude)}</td>
+                      <td style={{ padding: "16px 12px 16px 0" }}>
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 8, color: "#EFEFEF", fontSize: 14 }}>
+                          <span style={{ width: 8, height: 8, borderRadius: 99, background: CATEGORY_META[d.classification.key].color, display: "inline-block" }} />
+                          {d.classification.shortLabel}
+                        </span>
+                      </td>
+                      <td style={{ padding: "16px 12px 16px 0", color: "#AAAAAA", fontSize: 14 }}>{why || "Review evidence"}</td>
+                      <td style={{ padding: "16px 12px 16px 0", color: "#EFEFEF", fontSize: 14 }}>{d.classification.persistenceDays}</td>
+                      <td style={{ padding: "16px 12px 16px 0", color: "#EFEFEF", fontSize: 14 }}>{d.frp.toFixed(1)}</td>
+                      <td style={{ padding: "16px 12px 16px 0", color: "#AAAAAA", fontSize: 14 }}>{formatAcq(d.acq_date, d.acq_time)}</td>
+                      <td style={{ padding: "16px 0 16px 0" }}>
+                        <button
+                          className="btn-text"
+                          style={{ padding: 0, fontSize: 13, color: "#EFEFEF" }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onSelect(d);
+                          }}
+                        >
+                          View evidence
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {priorityQueue.length === 0 && !loading && (
+              <p className="t-body" style={{ color: "#AAAAAA", marginTop: 20 }}>No priority sources found in the current filter.</p>
+            )}
           </div>
         </div>
       </section>
