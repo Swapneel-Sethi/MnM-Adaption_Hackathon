@@ -300,7 +300,7 @@ export function classifyDetection(
       reasons.push(`FIRMS confidence: ${d.confidence || "unknown"}.`);
       if (typeMissing) {
         reasons.push("The feed record does not include a FIRMS source type, so the source could be vegetation fire, agricultural burning, or a local persistent heat source.");
-        reasons.push("Check the map context and satellite view before treating this as a confirmed source type.");
+        reasons.push("Use nearby map context and satellite view to verify before treating this as a confirmed source type.");
       } else {
         reasons.push("Short persistence window; could be an active fire that continued across the day boundary.");
       }

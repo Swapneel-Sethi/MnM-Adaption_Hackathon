@@ -71,7 +71,8 @@ function buildEvidenceReport(d: EnrichedDetection, context: ContextApiResponse |
     "Classification",
     `  Label: ${d.classification.label}`,
     `  Key: ${d.classification.key}`,
-    `  Confidence: ${d.classification.confidence} (${d.classification.score}/100)`,
+    `  Evidence score: ${d.classification.score}/100 (${d.classification.confidence} evidence)`,
+    `  Score note: Rule based evidence score from available signals, not a calibrated probability.`, 
     `  Persistence: ${d.classification.persistenceDays} day(s) in selected window`,
     `  Season: ${d.classification.season}`,
     "",
@@ -510,9 +511,9 @@ export default function Dashboard() {
               <p className="t-body" style={{ color: "#767676", marginTop: 10, fontSize: 14 }}>real satellite records</p>
             </div>
             <div style={{ borderTop: "1px solid #636363", paddingTop: 20 }}>
-              <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 14 }}>HIGH CONFIDENCE</p>
+              <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 14 }}>STRONG EVIDENCE</p>
               <div className="stat-value">{loading ? "..." : stats.highConfidence}</div>
-              <p className="t-body" style={{ color: "#767676", marginTop: 10, fontSize: 14 }}>strong evidence match</p>
+              <p className="t-body" style={{ color: "#767676", marginTop: 10, fontSize: 14 }}>high evidence score matches</p>
             </div>
             <div style={{ borderTop: "1px solid #636363", paddingTop: 20 }}>
               <p className="t-label" style={{ color: "#AAAAAA", marginBottom: 14 }}>REPEATING SOURCES</p>
@@ -650,7 +651,7 @@ export default function Dashboard() {
                 {selected && (
                   <span style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "6px 10px", border: "1px solid #D9D9D9", fontSize: 11, color: "#1E1F2B" }}>
                     <span className="tag-dot" style={{ background: CATEGORY_META[selected.classification.key].color }} />
-                    {selected.classification.confidence} confidence
+                    {selected.classification.confidence} evidence
                   </span>
                 )}
               </div>
@@ -673,8 +674,9 @@ export default function Dashboard() {
 
                   <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 24 }}>
                     <div style={{ borderTop: "1px solid #D9D9D9", paddingTop: 12 }}>
-                      <p className="t-label" style={{ color: "#767676", marginBottom: 6 }}>CONFIDENCE SCORE</p>
+                      <p className="t-label" style={{ color: "#767676", marginBottom: 6 }}>EVIDENCE SCORE</p>
                       <p style={{ margin: 0, fontSize: 24, color: "#1E1F2B", letterSpacing: "-0.02em" }}>{selected.classification.score}/100</p>
+                      <p className="t-body" style={{ margin: "8px 0 0 0", fontSize: 12, color: "#767676", lineHeight: 1.6 }}>Rule based score from available signals. Not a calibrated probability.</p>
                     </div>
                     <div style={{ borderTop: "1px solid #D9D9D9", paddingTop: 12 }}>
                       <p className="t-label" style={{ color: "#767676", marginBottom: 6 }}>PERSISTENCE</p>
@@ -1057,7 +1059,7 @@ export default function Dashboard() {
                 ["02", "Group", "Check whether the same location appears again on other days. Repetition suggests a fixed source like a plant, flare, or mine."],
                 ["03", "Classify", "Apply transparent rules using FIRMS source type (when available), persistence, FRP, brightness, day/night, season, and location to assign a likely source."],
                 ["04", "Verify", "For a selected point, fetch nearby OpenStreetMap features (industrial area, farm, mine, forest, power plant) and show satellite links for human verification."],
-                ["05", "Explain", "Show the evidence and an evidence score. If evidence is weak, mark it as needs review instead of overclaiming."],
+                ["05", "Explain", "Show the evidence and a deterministic rule-based evidence score (not a calibrated probability). If evidence is weak, mark it as needs review instead of overclaiming."],
               ].map(([num, title, desc]) => (
                 <div key={num} style={{ display: "grid", gridTemplateColumns: "60px 160px 1fr", gap: 20, padding: "22px 0", borderBottom: "1px solid #3A3B45" }} className="method-row">
                   <span className="t-label" style={{ color: "#767676" }}>{num}</span>
