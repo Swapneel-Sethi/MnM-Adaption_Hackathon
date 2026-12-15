@@ -103,10 +103,21 @@ export function classifyDetection(
     reasons.push("FIRMS source type marks this detection as volcanic activity.");
     reasons.push(`Satellite: ${d.instrument} ${d.satellite}, confidence ${d.confidence}.`);
   } else if (firmsType === 3) {
+    const offshoreByCoord = isOffshoreIndia(d.latitude, d.longitude);
     key = "offshore";
-    score = 92;
-    reasons.push("FIRMS source type marks this detection as an offshore source.");
-    reasons.push(`Detected at ${d.latitude.toFixed(4)}, ${d.longitude.toFixed(4)}.`);
+    if (offshoreByCoord) {
+      score = 92;
+      reasons.push("FIRMS source type marks this detection as an offshore/water source (FIRMS type 3).");
+      reasons.push(`Detected at ${d.latitude.toFixed(4)}, ${d.longitude.toFixed(4)} in an offshore/coastal-water zone.`);
+    } else {
+      // FIRMS type 3 means water-related, but coordinate is inland/coastal-land by our check.
+      // Common for rivers, reservoirs, ponds, or port-adjacent pixels.
+      score = 72;
+      reasons.push("FIRMS source type marks this detection as a water-related thermal source (FIRMS type 3).");
+      reasons.push(`Detected at ${d.latitude.toFixed(4)}, ${d.longitude.toFixed(4)}, which appears inland or very close to land by coordinate check.`);
+      reasons.push("This may be a river, reservoir, coastal/harbour water body, or a land-water edge detection. It is not labeled as open-sea offshore.");
+      reasons.push("Nearby OpenStreetMap context can help a human verify this classification.");
+    }
   } else if (firmsType === 2) {
     // Static land source (industrial, gas flare, mine, etc.)
     const inOilGasBelt = isGujaratOilBelt(d.latitude, d.longitude);
@@ -485,6 +496,9 @@ export function classifyDetection(
   }
   if (conf === "low" && key === "unknown") {
     label = "Thermal anomaly (needs review)";
+  }
+  if (key === "offshore" && score < 85) {
+    label = "Possible water-related thermal source (needs review)";
   }
 
   return {
