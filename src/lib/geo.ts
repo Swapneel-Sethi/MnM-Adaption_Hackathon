@@ -118,7 +118,15 @@ function minDistToMultiPolygonDeg(lon: number, lat: number, mp: MultiPolygon): n
   return min;
 }
 
+// Coarse bounding box for fast rejection only (performance). The actual
+// inclusion decision is made by the real simplified India boundary polygon below.
+const INDIA_COARSE_BBOX = { minLat: 5.5, maxLat: 36.0, minLon: 67.5, maxLon: 98.5 };
+
 export function inIndia(lat: number, lon: number): boolean {
+  // Fast reject: skip expensive polygon check for points clearly outside India region.
+  if (lat < INDIA_COARSE_BBOX.minLat || lat > INDIA_COARSE_BBOX.maxLat || lon < INDIA_COARSE_BBOX.minLon || lon > INDIA_COARSE_BBOX.maxLon) {
+    return false;
+  }
   if (pointInMultiPolygon(lon, lat, INDIA_MULTIPOLYGON)) return true;
   // Conservative tolerance near the simplified border so real coastal/border
   // detections are not dropped due to simplification.
