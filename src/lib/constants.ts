@@ -109,6 +109,13 @@ export const CATEGORY_META: Record<
     mutedColor: "#115E59",
     description: "Thermal source located offshore.",
   },
+  persistent_unclassified: {
+    label: "Persistent heat source (needs review)",
+    shortLabel: "Persistent (review)",
+    color: "#EA580C",
+    mutedColor: "#C2410C",
+    description: "A repeating heat source detected across multiple days, but the source type is not confirmed from available evidence.",
+  },
   unknown: {
     label: "Unclassified heat source (needs review)",
     shortLabel: "Needs review",
@@ -121,9 +128,10 @@ export const CATEGORY_META: Record<
 export const CATEGORY_ORDER: ClassificationKey[] = [
   "industrial_persistent",
   "gas_flare",
+  "mining_heat",
+  "persistent_unclassified",
   "crop_burning",
   "vegetation_fire",
-  "mining_heat",
   "volcanic",
   "offshore",
   "unknown",

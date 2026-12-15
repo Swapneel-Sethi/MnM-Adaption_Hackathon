@@ -348,13 +348,13 @@ export default function Dashboard() {
       s += Math.min(30, d.frp) * 0.8;
       if (["industrial_persistent", "gas_flare", "mining_heat"].includes(d.classification.key)) s += 18;
       if (d.classification.key === "offshore") s += 12;
-      if (d.classification.key === "unknown") s += 6;
+      if (d.classification.key === "unknown" || d.classification.key === "persistent_unclassified") s += 6;
       if (d.classification.confidence === "high") s += 8;
       else if (d.classification.confidence === "medium") s += 4;
       if (d.daynight === "N") s += 2;
       return s;
     };
-    const candidates = filtered.filter((d) => d.classification.persistenceDays >= 2 || ["industrial_persistent","gas_flare","mining_heat","offshore"].includes(d.classification.key));
+    const candidates = filtered.filter((d) => d.classification.persistenceDays >= 2 || ["industrial_persistent","gas_flare","mining_heat","offshore","persistent_unclassified"].includes(d.classification.key));
     const ranked = [...candidates].sort((a, b) => score(b) - score(a) || b.frp - a.frp);
     const seen = new Set<string>();
     const out: EnrichedDetection[] = [];
@@ -850,7 +850,7 @@ export default function Dashboard() {
                   else if (d.frp >= 8) reasons.push("Moderate FRP");
                   if (["industrial_persistent", "gas_flare", "mining_heat"].includes(d.classification.key)) reasons.push("Fixed source signal");
                   if (d.classification.key === "offshore") reasons.push("Offshore heat source");
-                  if (d.classification.key === "unknown") reasons.push("Needs review");
+                  if (d.classification.key === "unknown" || d.classification.key === "persistent_unclassified") reasons.push("Needs review");
                   if (d.daynight === "N") reasons.push("Night detection");
                   const why = reasons.slice(0, 3).join(" · ");
                   return (
@@ -1002,6 +1002,7 @@ export default function Dashboard() {
                     ["Crop burning", "Helps pollution control teams spot seasonal burning clusters and act early."],
                     ["Industrial / flare / mining", "Helps regulators monitor repeating sources and check compliance."],
                     ["Forest or vegetation fire", "Helps disaster and forest teams see active fire signals fast."],
+                    ["Persistent (needs review)", "Repeating source detected across days, but the exact source type still needs human verification."],
                     ["Needs review", "Flags unclear hotspots so an officer can verify them before action."],
                   ].map(([title, desc]) => (
                     <div key={title} style={{ display: "grid", gridTemplateColumns: "180px 1fr", gap: 16 }} className="impact-row">
@@ -1016,7 +1017,7 @@ export default function Dashboard() {
             <div>
               <p className="t-label" style={{ color: "#767676", marginBottom: 18 }}>BREAKDOWN (CURRENT VIEW)</p>
               <div style={{ display: "grid", gap: 0 }}>
-                {CATEGORY_ORDER.filter((k) => (stats.byCat[k] || 0) > 0 || k === "unknown").map((k) => {
+                {CATEGORY_ORDER.filter((k) => (stats.byCat[k] || 0) > 0 || k === "unknown" || k === "persistent_unclassified").map((k) => {
                   const count = stats.byCat[k] || 0;
                   const total = filtered.length || 1;
                   const pct = (count / total) * 100;

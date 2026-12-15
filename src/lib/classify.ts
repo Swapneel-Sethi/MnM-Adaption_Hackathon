@@ -246,7 +246,7 @@ export function classifyDetection(
         score += 2;
       }
       reasons.push(`FRP ${frp.toFixed(1)} MW, brightness ${bright.toFixed(1)} K, FIRMS confidence ${d.confidence || "unknown"}.`);
-    } else if (typeMissing && miningBelt && persistenceDays >= 3 && frp >= 3) {
+    } else if (typeMissing && miningBelt && ((persistenceDays >= 3 && frp >= 2) || (persistenceDays >= 2 && isNight && frp >= 2))) {
       key = "mining_heat";
       score = 56 + (firmsConf === "high" ? 4 : 0) + (isNight ? 3 : 0) + Math.min(3, persistenceDays - 2);
       reasons.push("Location is in a central/eastern India mining/industrial belt (real coordinate based check).");
@@ -257,14 +257,22 @@ export function classifyDetection(
       }
       reasons.push("FIRMS source type is not in this feed; this is a possible mining/industrial heat source and should be verified on map/satellite view before confirming.");
       reasons.push("Nearby OpenStreetMap context can help a human verify this classification.");
-    } else if (typeMissing && persistenceDays >= 5 && frp >= 5 && isNight && isGujaratOilBelt(d.latitude, d.longitude)) {
+    } else if (typeMissing && persistenceDays >= 3 && frp >= 2 && isNight && isGujaratOilBelt(d.latitude, d.longitude)) {
       key = "gas_flare";
-      score = 58 + (firmsConf === "high" ? 3 : 0) + Math.min(3, persistenceDays - 4);
+      score = 56 + (firmsConf === "high" ? 3 : 0) + Math.min(4, persistenceDays - 2);
       reasons.push("Location is in a western India belt where oil/gas/industrial activity is common (real coordinate based check).");
       reasons.push(`Detected on ${persistenceDays} different days at the same location, which suggests a fixed repeating source.`);
       reasons.push(`Night detection with FRP ${frp.toFixed(1)} MW is consistent with a possible gas flare or persistent industrial heat source.`);
       reasons.push(`FIRMS confidence: ${d.confidence || "unknown"}.`);
       reasons.push("FIRMS source type is not in this feed; verify with satellite/map context before confirming a flare.");
+      reasons.push("Nearby OpenStreetMap context can help a human verify this classification.");
+    } else if (typeMissing && persistenceDays >= 3 && frp >= 3 && isGujaratOilBelt(d.latitude, d.longitude)) {
+      key = "industrial_persistent";
+      score = 54 + (firmsConf === "high" ? 3 : 0) + Math.min(4, persistenceDays - 2);
+      reasons.push("Location is in a western India oil/gas/industrial belt (real coordinate based check).");
+      reasons.push(`Detected on ${persistenceDays} different UTC days at the same location, which suggests a fixed repeating source.`);
+      reasons.push(`FRP ${frp.toFixed(1)} MW, ${isNight ? "night" : "day"} detection, FIRMS confidence ${d.confidence || "unknown"}.`);
+      reasons.push("FIRMS source type is missing; this may be an industrial heat source or flare, but it needs map/satellite verification.");
       reasons.push("Nearby OpenStreetMap context can help a human verify this classification.");
     } else if (ne && frp < 60) {
       key = "vegetation_fire";
@@ -291,13 +299,26 @@ export function classifyDetection(
         (persistenceDays >= 4 || isNight || miningBelt || isGujaratOilBelt(d.latitude, d.longitude) || frp < 2);
 
       if (typeMissing && repeatedIndustrialLike) {
-        key = "unknown";
-        score = 44 + (firmsConf === "high" ? 4 : firmsConf === "nominal" ? 2 : 0) + Math.min(6, persistenceDays);
-        reasons.push(`Detected on ${persistenceDays} different UTC days at the same location, so this source is worth watching.`);
-        reasons.push(`FRP ${frp.toFixed(1)} MW, brightness ${bright.toFixed(1)} K, ${isNight ? "night" : "day"} detection.`);
-        reasons.push(`FIRMS confidence: ${d.confidence || "unknown"}.`);
-        reasons.push("The feed record does not include a FIRMS source type, so the source could be vegetation fire, agricultural burning, or a local persistent heat source.");
-        reasons.push("Use nearby map context and satellite view to verify before treating this as a confirmed source type.");
+        if (persistenceDays >= 3) {
+          key = "persistent_unclassified";
+          score = 50 + (firmsConf === "high" ? 4 : firmsConf === "nominal" ? 2 : 0) + Math.min(10, persistenceDays);
+          reasons.push(`Detected on ${persistenceDays} different UTC days at the same location, which indicates a repeating/persistent heat source.`);
+          reasons.push(`FRP ${frp.toFixed(1)} MW, brightness ${bright.toFixed(1)} K, ${isNight ? "night" : "day"} detection.`);
+          reasons.push(`FIRMS confidence: ${d.confidence || "unknown"}.`);
+          if (miningBelt) reasons.push("Location is in a mining/industrial belt; source could be mining, industrial, kiln, or another fixed heat source.");
+          else if (isGujaratOilBelt(d.latitude, d.longitude)) reasons.push("Location is in a western India oil/gas/industrial belt; source could be industrial heat, flare, or another fixed source.");
+          else reasons.push("The source could be vegetation fire, agricultural burning, industrial heat, waste burning, or another local persistent source.");
+          reasons.push("FIRMS source type is missing, so the exact source type is not confirmed. Verify on map/satellite view.");
+          reasons.push("Nearby OpenStreetMap context can help a human verify this classification.");
+        } else {
+          key = "unknown";
+          score = 44 + (firmsConf === "high" ? 4 : firmsConf === "nominal" ? 2 : 0) + Math.min(6, persistenceDays);
+          reasons.push(`Detected on ${persistenceDays} different UTC days at the same location, so this source is worth watching.`);
+          reasons.push(`FRP ${frp.toFixed(1)} MW, brightness ${bright.toFixed(1)} K, ${isNight ? "night" : "day"} detection.`);
+          reasons.push(`FIRMS confidence: ${d.confidence || "unknown"}.`);
+          reasons.push("The feed record does not include a FIRMS source type, so the source could be vegetation fire, agricultural burning, or a local persistent heat source.");
+          reasons.push("Use nearby map context and satellite view to verify before treating this as a confirmed source type.");
+        }
       } else if (typeMissing) {
         // Short-lived (2-3 day) daytime repeating fire with no industrial-belt/night signal:
         // possible vegetation/biomass fire, but type is unconfirmed.
@@ -335,7 +356,7 @@ export function classifyDetection(
           frp < 80 &&
           persistenceDays <= 2 &&
           (isDay || frp >= 10) &&
-          (!inIndustrialBelt || (isDay && persistenceDays <= 1 && (isIndoGangeticPlain(d.latitude, d.longitude) || cropSeason)));
+          (!inIndustrialBelt || (isDay && persistenceDays <= 1 && frp < 40));
 
         const hasStrongVegetationRegion =
           isIndoGangeticPlain(d.latitude, d.longitude) ||
@@ -364,6 +385,9 @@ export function classifyDetection(
             reasons.push("Location is in the north east/hilly region where vegetation and forest fires are common.");
           } else {
             reasons.push("Location and signal are more consistent with vegetation/biomass burning than a confirmed industrial source, but the type is not confirmed.");
+          }
+          if (inIndustrialBelt) {
+            reasons.push("This point is also inside a broader mining/industrial belt; if it repeats on later days, treat it as higher priority for industrial verification.");
           }
           reasons.push("FIRMS source type is missing, so this is marked as possible vegetation fire and should be verified on map/satellite view.");
           reasons.push("Nearby OpenStreetMap context can help a human verify this classification.");
@@ -409,6 +433,25 @@ export function classifyDetection(
         }
         reasons.push("Nearby OpenStreetMap context can help a human verify this classification.");
       }
+    }
+  }
+
+  // Pixel-quality / sensor context (real FIRMS fields when available)
+  const scan = typeof d.scan === "number" ? d.scan : 0;
+  const track = typeof d.track === "number" ? d.track : 0;
+  const brightTi5 = typeof d.bright_ti5 === "number" ? d.bright_ti5 : 0;
+  if (scan > 0 && track > 0 && (scan > 0.6 || track > 0.6)) {
+    reasons.push(`Pixel geometry: scan ${scan.toFixed(2)}, track ${track.toFixed(2)} (larger edge-of-scan pixel can add geolocation uncertainty).`);
+    if (scan > 0.75 || track > 0.75) score -= 2;
+  }
+  if (bright > 0 && brightTi5 > 0) {
+    const delta = bright - brightTi5;
+    if (delta >= 20) {
+      reasons.push(`Thermal contrast: TI4-TI5 delta ${delta.toFixed(1)} K supports an active heat source.`);
+      score += 1;
+    } else if (delta > 0 && delta < 8 && frp < 5) {
+      reasons.push(`Thermal contrast is weak (TI4-TI5 ${delta.toFixed(1)} K), so the signal may be weaker/noisier.`);
+      score -= 2;
     }
   }
 
@@ -462,6 +505,8 @@ function landContextHintFor(key: Classification["key"]): string {
       return "Volcanic source reported by FIRMS.";
     case "offshore":
       return "Offshore source reported by FIRMS.";
+    case "persistent_unclassified":
+      return "Check nearby map context to identify whether this repeating source is industrial, mining, waste burning, or another fixed source.";
     default:
       return "Use map context to verify the source.";
   }

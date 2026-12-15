@@ -26,6 +26,7 @@ export type ClassificationKey =
   | "mining_heat"
   | "volcanic"
   | "offshore"
+  | "persistent_unclassified"
   | "unknown";
 
 export type ConfidenceLevel = "high" | "medium" | "low";
