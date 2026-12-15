@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import type {
   ContextApiResponse,
@@ -70,8 +70,11 @@ export default function Dashboard() {
   const [context, setContext] = useState<ContextApiResponse | null>(null);
   const [contextLoading, setContextLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const loadInFlight = useRef(false);
 
   const load = async (isRefresh = false) => {
+    if (loadInFlight.current) return;
+    loadInFlight.current = true;
     if (isRefresh) setRefreshing(true);
     else setLoading(true);
     setError(null);
@@ -153,11 +156,16 @@ export default function Dashboard() {
     } finally {
       setLoading(false);
       setRefreshing(false);
+      loadInFlight.current = false;
     }
   };
 
   useEffect(() => {
     load(false);
+    const id = setInterval(() => {
+      load(true);
+    }, 5 * 60 * 1000); // auto refresh every 5 minutes (FIRMS NRT updates periodically)
+    return () => clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
